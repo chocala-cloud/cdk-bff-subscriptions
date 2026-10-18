@@ -1,0 +1,26 @@
+*.swp
+__pycache__
+.pytest_cache
+.venv
+*.egg-info
+
+# CDK asset staging directory
+.cdk.staging
+cdk.out
+
+docs/
+dist/
+mutants/
+.coverage
+.coverage.*
+.DS_Store
+.idea/
+
+# Local only: copied into each worktree by .orca/setup-worktree.sh
+.claude/settings.json
+.envrc.local
+.env
+.env.*
+dotenvs/
+.claude/worktrees/
+.development/worktrees/

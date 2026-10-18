@@ -1,0 +1,56 @@
+CDK := npx --yes aws-cdk@2
+DEV_PROFILE := avila-labs-dev
+PROD_PROFILE := avila-labs-prod
+COV_COLLECT := --cov --cov-report= --cov-fail-under=0
+
+.PHONY: install format check-format typecheck lint-arch conventions test test-unit test-int test-func test-pkg test-infra coverage mutation package synth check diff-dev deploy-dev diff-prod deploy-prod
+
+install:
+	uv sync --all-groups && uv run pre-commit install
+format:
+	uv run ruff format . && uv run ruff check --fix .
+check-format:
+	uv run pre-commit run --all-files
+typecheck:
+	uv run mypy
+lint-arch:
+	uv run lint-imports
+conventions:
+	uv run complexipy
+test:
+	uv run pytest tests
+test-unit:
+	uv run pytest tests/unit
+test-int:
+	uv run pytest tests/integration
+test-func:
+	uv run pytest tests/functional
+test-pkg: package
+	uv run pytest tests/packaging
+test-infra:
+	uv run pytest tests/infra
+# Only the second run appends: appending on the first would keep data from older runs
+coverage:
+	uv run pytest tests/unit tests/infra $(COV_COLLECT)
+	uv run pytest tests/integration $(COV_COLLECT) --cov-append
+	uv run coverage report
+
+mutation:
+	rm -rf mutants && uv run mutmut run --max-children 1 $(MUTANTS) && uv run mutmut results
+package:
+	scripts/build_artifact.sh
+# Code.from_asset(dist/package) needs the directory to exist
+synth: package
+	$(CDK) synth --quiet
+check: check-format typecheck lint-arch conventions coverage synth
+diff-dev:
+	$(CDK) diff 'BffSubscriptions*-development' --profile $(DEV_PROFILE)
+
+deploy-dev:
+	$(CDK) deploy 'BffSubscriptions*-development' --profile $(DEV_PROFILE)
+
+diff-prod:
+	$(CDK) diff 'BffSubscriptions*-production' --profile $(PROD_PROFILE)
+
+deploy-prod:
+	$(CDK) deploy 'BffSubscriptions*-production' --profile $(PROD_PROFILE)

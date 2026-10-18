@@ -1,0 +1,8 @@
+[run]
+source = ["src/bff_subscriptions", "infra"]
+branch = true
+
+[report]
+fail_under = 90
+show_missing = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "@overload", "@abstractmethod", "def (handler|_build_port)\\("]

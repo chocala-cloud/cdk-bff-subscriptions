@@ -1,0 +1,13 @@
+[pytest]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = ["--strict-markers", "--strict-config", "--import-mode=importlib", "-ra"]
+markers = [
+  "unit: domain, use cases, config; no I/O",
+  "integration: one adapter against its real technology (container or HTTP fake)",
+  "functional: real config -> real adapters -> handler",
+  "packaging: the built artifact",
+  "infra: assertions on synthesised CDK templates",
+]
+xfail_strict = true
+filterwarnings = ["error"]
