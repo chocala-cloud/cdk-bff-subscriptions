@@ -1,24 +1,31 @@
-#!/usr/bin/env python3
+from aws_cdk import App, Environment
 
-import aws_cdk as cdk
+from infra.config.environments import environments
+from infra.stacks.bff_subscriptions_data_stack import BffSubscriptionsDataStack
+from infra.stacks.bff_subscriptions_stack import BffSubscriptionsStack
 
-# from cdk_bff_subscriptions.cdk_bff_subscriptions_stack import CdkBffSubscriptionsStack
+
+def build_app() -> App:
+    app = App()
+    for config in environments.values():
+        BffSubscriptionsStack(
+            app,
+            f"BffSubscriptions-{config.env_slug}",
+            environment_config=config,
+            env=Environment(account=config.account, region=config.region),
+            termination_protection=config.termination_protection,
+            description=f"BFF Subscriptions Stack ({config.env} - BFF Subscriptions)",
+        )
+        BffSubscriptionsDataStack(
+            app,
+            f"BffSubscriptionsData-{config.env_slug}",
+            environment_config=config,
+            env=Environment(account=config.account, region=config.region),
+            termination_protection=config.termination_protection,
+            description=f"BFF Subscriptions Data Stack ({config.env} - BFF Subscriptions)",
+        )
+    return app
 
 
-app = cdk.App()
-# CdkBffSubscriptionsStack(
-#    app,
-#    "CdkBffSubscriptionsStack",
-# If you don't specify 'env', this stack will be environment-agnostic.
-# Account/Region-dependent features and context lookups will not work,
-# but a single synthesized template can be deployed anywhere.
-# Uncomment the next line to specialize this stack for the AWS Account
-# and Region that are implied by the current CLI configuration.
-# env=cdk.Environment(account=os.getenv('CDK_DEFAULT_ACCOUNT'), region=os.getenv('CDK_DEFAULT_REGION')),
-# Uncomment the next line if you know exactly what Account and Region you
-# want to deploy the stack to. */
-# env=cdk.Environment(account='123456789012', region='us-east-1'),
-# For more information, see https://docs.aws.amazon.com/cdk/latest/guide/environments.html
-# )
-
-app.synth()
+if __name__ == "__main__":
+    build_app().synth()

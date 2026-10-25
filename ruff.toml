@@ -20,4 +20,4 @@ max-complexity = 10
 max-nested-blocks = 3
 
 [lint.isort]
-known-first-party = ["bff_subscriptions", "infra"]
+known-first-party = ["app", "bff_subscriptions", "infra"]
