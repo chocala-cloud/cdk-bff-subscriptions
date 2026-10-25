@@ -13,7 +13,7 @@ source_modules =
 forbidden_modules =
     bff_subscriptions.adapter
     bff_subscriptions.config
-    bff_subscriptions.entrypoint
+    bff_subscriptions.lambdas
     boto3
     botocore
     httpx
@@ -43,15 +43,15 @@ forbidden_modules =
     bff_subscriptions.domain.port.inbound
     bff_subscriptions.domain.usecase
 
-[importlinter:contract:entrypoint]
-name = Only the entrypoint wires
+[importlinter:contract:lambdas]
+name = Only the lambdas wire
 type = forbidden
 source_modules =
     bff_subscriptions.domain
     bff_subscriptions.adapter
     bff_subscriptions.config
 forbidden_modules =
-    bff_subscriptions.entrypoint
+    bff_subscriptions.lambdas
 
 [importlinter:contract:unit-no-io]
 name = Unit tests do no I/O
@@ -59,6 +59,7 @@ type = forbidden
 source_modules =
     tests.unit
 forbidden_modules =
+    bff_subscriptions.lambdas
     testcontainers
     docker
     respx

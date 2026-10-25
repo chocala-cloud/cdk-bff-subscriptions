@@ -11,6 +11,7 @@ dependencies = [
   "aws-lambda-powertools[parser]>=3.0",
   "boto3>=1.35",
   "httpx>=0.27",
+  "pydantic>=2.14.1",
 ]
 
 [dependency-groups]

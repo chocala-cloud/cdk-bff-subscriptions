@@ -10,8 +10,9 @@ explicit-preview-rules = true
 extend-select = ["PLR1702", "E501"]
 
 [lint.per-file-ignores]
-"tests/**" = ["S101", "PLR2004"]
+"tests/**" = ["S101", "S106", "PLR2004"]
 "tests/support/factory/*" = ["PLR0913"]
+"tests/packaging/*" = ["S603"]
 
 [lint.mccabe]
 max-complexity = 10

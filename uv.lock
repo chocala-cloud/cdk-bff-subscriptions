@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.14.*"
 
 [[package]]
@@ -260,10 +260,12 @@ wheels = [
 name = "cdk-bff-subscriptions"
 version = "0.1.0"
 source = { editable = "." }
+default-groups = ["dev", "infra", "test"]
 dependencies = [
     { name = "aws-lambda-powertools", extra = ["parser"] },
     { name = "boto3" },
     { name = "httpx" },
+    { name = "pydantic" },
 ]
 
 [package.dev-dependencies]
@@ -294,6 +296,7 @@ requires-dist = [
     { name = "aws-lambda-powertools", extras = ["parser"], specifier = ">=3.0" },
     { name = "boto3", specifier = ">=1.35" },
     { name = "httpx", specifier = ">=0.27" },
+    { name = "pydantic", specifier = ">=2.14.1" },
 ]
 
 [package.metadata.requires-dev]

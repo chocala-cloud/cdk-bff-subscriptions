@@ -30,9 +30,10 @@ test-pkg: package
 test-infra:
 	uv run pytest tests/infra
 # Only the second run appends: appending on the first would keep data from older runs
+# Exit code 5 is "no tests collected": tests/integration stays empty until phase 2
 coverage:
 	uv run pytest tests/unit tests/infra $(COV_COLLECT)
-	uv run pytest tests/integration $(COV_COLLECT) --cov-append
+	uv run pytest tests/integration $(COV_COLLECT) --cov-append || [ $$? -eq 5 ]
 	uv run coverage report
 
 mutation:
