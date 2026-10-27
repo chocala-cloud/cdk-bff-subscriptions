@@ -4,7 +4,7 @@ import pytest
 from aws_cdk import Environment
 from aws_cdk.assertions import Match, Template
 
-from infra.config.environment import EnvironmentConfig
+from infra.config.environment import EnvironmentConfig, EnvironmentName
 from infra.stacks.bff_subscriptions_data_stack import BffSubscriptionsDataStack
 from tests.support.cdk_app import create_app
 from tests.support.factory.config import TEST_ACCOUNT, create_config
@@ -32,6 +32,12 @@ def _replicas(template: Template) -> list[dict[str, Any]]:
     tables = template.find_resources("AWS::DynamoDB::GlobalTable")
     assert tables, "no sessions table in the template: the replica assertions would be vacuous"
     return [replica for table in tables.values() for replica in table["Properties"]["Replicas"]]
+
+
+def _ssm_parameter(template: Template, path: str) -> str:
+    names: list[str] = [name for name, parameter in template.to_json()["Parameters"].items() if parameter["Default"] == path]
+    assert len(names) == 1, f"the stack does not read {path} exactly once"
+    return names[0]
 
 
 @pytest.fixture
@@ -89,14 +95,138 @@ def test_session_key_alias_uses_the_env_slug(dev: Template) -> None:
     dev.has_resource_properties("AWS::KMS::Alias", {"AliasName": "alias/avila-labs/development/cdk-bff-subscriptions/session-key"})
 
 
+def test_owns_one_web_client_and_its_secret(dev: Template) -> None:
+    dev.resource_count_is("AWS::Cognito::UserPoolClient", 1)
+    dev.resource_count_is("AWS::SecretsManager::Secret", 1)
+    dev.resource_count_is("Custom::DescribeCognitoUserPoolClient", 1)
+
+
+def test_web_client_is_confidential_and_allows_only_the_code_flow(dev: Template) -> None:
+    dev.has_resource_properties(
+        "AWS::Cognito::UserPoolClient",
+        {
+            "GenerateSecret": True,
+            "ExplicitAuthFlows": ["ALLOW_REFRESH_TOKEN_AUTH"],
+            "AllowedOAuthFlows": ["code"],
+            "AllowedOAuthFlowsUserPoolClient": True,
+            "AllowedOAuthScopes": ["openid", "email"],
+            "SupportedIdentityProviders": ["COGNITO"],
+            "PreventUserExistenceErrors": "ENABLED",
+            "EnableTokenRevocation": True,
+        },
+    )
+
+
+def test_web_client_tokens_last_an_hour_and_its_refresh_token_thirty_days(dev: Template) -> None:
+    dev.has_resource_properties(
+        "AWS::Cognito::UserPoolClient",
+        {
+            "AccessTokenValidity": 60,
+            "IdTokenValidity": 60,
+            "RefreshTokenValidity": 43200,
+            "TokenValidityUnits": {"AccessToken": "minutes", "IdToken": "minutes", "RefreshToken": "minutes"},
+        },
+    )
+
+
+def test_web_client_belongs_to_the_platform_user_pool(dev: Template) -> None:
+    user_pool_id = _ssm_parameter(dev, "/avila-labs/development/cdk-platform-infra/cognito/user-pool-id")
+
+    dev.has_resource_properties("AWS::Cognito::UserPoolClient", {"UserPoolId": {"Ref": user_pool_id}})
+
+
+def test_web_client_returns_to_the_app_callback_and_logs_out_to_the_landing(dev: Template) -> None:
+    app_url = _ssm_parameter(dev, "/avila-labs/development/web-subscriptions/chocala-web-subscriptions-development/url")
+    landing_url = _ssm_parameter(dev, "/avila-labs/development/web-subscriptions/chocala-web-landing-development/url")
+
+    dev.has_resource_properties(
+        "AWS::Cognito::UserPoolClient",
+        {
+            "CallbackURLs": [{"Fn::Join": ["", [{"Ref": app_url}, "/api/auth/callback"]]}],
+            "LogoutURLs": [{"Ref": landing_url}],
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("env", "expected"),
+    [
+        (
+            "DEVELOPMENT",
+            {
+                "/avila-labs/development/cdk-platform-infra/cognito/user-pool-id",
+                "/avila-labs/development/web-subscriptions/chocala-web-subscriptions-development/url",
+                "/avila-labs/development/web-subscriptions/chocala-web-landing-development/url",
+            },
+        ),
+        (
+            "PRODUCTION",
+            {
+                "/avila-labs/production/cdk-platform-infra/cognito/user-pool-id",
+                "/avila-labs/production/web-subscriptions/chocala-web-subscriptions-production/url",
+                "/avila-labs/production/web-subscriptions/chocala-web-landing-production/url",
+            },
+        ),
+    ],
+    ids=["development", "production"],
+)
+def test_each_environment_reads_only_its_own_parameters(env: EnvironmentName, expected: set[str]) -> None:
+    template = _synth(create_config(env=env))
+
+    paths = {parameter["Default"] for parameter in template.to_json()["Parameters"].values() if parameter["Default"].startswith("/avila-labs/")}
+
+    assert paths == expected
+
+
+def test_client_secret_lives_in_secrets_manager_and_is_never_a_literal(dev: Template) -> None:
+    dev.has_resource(
+        "AWS::SecretsManager::Secret",
+        {
+            "Properties": Match.object_like(
+                {
+                    "Name": "avila-labs/development/cdk-bff-subscriptions/cognito/client-secret",
+                    "SecretString": {
+                        "Fn::GetAtt": ["BffSubscriptionsUserPoolClientDescribeCognitoUserPoolClientB3DC277F", "UserPoolClient.ClientSecret"]
+                    },
+                }
+            ),
+            "DeletionPolicy": "Delete",
+        },
+    )
+
+
+def test_the_secret_reader_can_only_describe_clients_of_this_pool(dev: Template) -> None:
+    policies = dev.find_resources("AWS::IAM::Policy")
+    assert policies, "no IAM policy in the template: the permission check would be vacuous"
+    user_pool_id = _ssm_parameter(dev, "/avila-labs/development/cdk-platform-infra/cognito/user-pool-id")
+
+    statements = [statement for policy in policies.values() for statement in policy["Properties"]["PolicyDocument"]["Statement"]]
+
+    assert statements == [
+        {
+            "Action": "cognito-idp:DescribeUserPoolClient",
+            "Effect": "Allow",
+            "Resource": {"Fn::Join": ["", ["arn:aws:cognito-idp:eu-west-1:111111111111:userpool/", {"Ref": user_pool_id}]]},
+        }
+    ]
+
+
 def test_resources_are_tagged(dev: Template) -> None:
     dev.has_resource_properties("AWS::KMS::Key", {"Tags": _TAGS})
+    dev.has_resource_properties("AWS::SecretsManager::Secret", {"Tags": _TAGS})
     assert [replica["Tags"] for replica in _replicas(dev)] == [_TAGS]
 
 
 def test_logical_ids_never_change(dev: Template) -> None:
     # Renaming a construct ID makes CloudFormation replace the resource
     assert set(dev.to_json()["Resources"]) == {
+        "AWS679f53fac002430cb0da5b7982bd22872D164C4C",
+        "AWS679f53fac002430cb0da5b7982bd2287LogGroup449FB7C2",
+        "AWS679f53fac002430cb0da5b7982bd2287ServiceRoleC1EA0FF2",
+        "BffSubscriptionsCognitoClientSecret95646593",
+        "BffSubscriptionsUserPoolClientDescribeCognitoUserPoolClientB3DC277F",
+        "BffSubscriptionsUserPoolClientDescribeCognitoUserPoolClientCustomResourcePolicy90E6A5A9",
+        "BffSubscriptionsUserPoolClientE0AE49AD",
         "SessionKey0FE01E29",
         "SessionKeyAliasE94A08C0",
         "SessionsTable7C302024",

@@ -9,7 +9,7 @@ from aws_cdk.aws_ssm import StringParameter
 from constructs import Construct
 
 from infra.config.environment import EnvironmentConfig
-from infra.stacks.bff_subscriptions_data_stack import SessionStorage
+from infra.stacks.bff_subscriptions_data_stack import SessionStorage, WebClient
 
 
 class BffSubscriptionsStack(Stack):
@@ -21,6 +21,7 @@ class BffSubscriptionsStack(Stack):
         environment_config: EnvironmentConfig,
         code_path: Path,
         session_storage: SessionStorage,
+        web_client: WebClient,
         **kwargs: Any,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -58,6 +59,7 @@ class BffSubscriptionsStack(Stack):
                 "ENV_SLUG": environment_config.env_slug,
                 "SESSIONS_TABLE_NAME": session_storage.table.table_name,
                 "SESSION_KEY_ARN": session_storage.key.key_arn,
+                "COGNITO_CLIENT_ID": web_client.client.user_pool_client_id,
                 "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authentication",
             },
         )

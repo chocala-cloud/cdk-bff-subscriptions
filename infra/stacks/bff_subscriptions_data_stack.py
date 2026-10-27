@@ -1,9 +1,12 @@
 from dataclasses import dataclass
 from typing import Any
 
-from aws_cdk import RemovalPolicy, Stack, Tags
+from aws_cdk import Duration, RemovalPolicy, Stack, Tags
+from aws_cdk.aws_cognito import AuthFlow, OAuthFlows, OAuthScope, OAuthSettings, UserPool, UserPoolClient, UserPoolClientIdentityProvider
 from aws_cdk.aws_dynamodb import Attribute, AttributeType, Billing, TableV2
 from aws_cdk.aws_kms import Key
+from aws_cdk.aws_secretsmanager import Secret
+from aws_cdk.aws_ssm import StringParameter
 from constructs import Construct
 
 from infra.config.environment import EnvironmentConfig
@@ -15,8 +18,15 @@ class SessionStorage:
     key: Key
 
 
+@dataclass(frozen=True)
+class WebClient:
+    client: UserPoolClient
+    secret: Secret
+
+
 class BffSubscriptionsDataStack(Stack):
     session_storage: SessionStorage
+    web_client: WebClient
 
     def __init__(self, scope: Construct, construct_id: str, *, environment_config: EnvironmentConfig, **kwargs: Any) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -41,6 +51,42 @@ class BffSubscriptionsDataStack(Stack):
         )
         self.session_storage = SessionStorage(table=sessions_table, key=session_key)
 
+        self.web_client = self._create_web_client(environment_config)
+
         Tags.of(self).add("Project", "cdk-bff-subscriptions")
         Tags.of(self).add("Environment", environment_config.env)
         Tags.of(self).add("ManagedBy", "cdk")
+
+    def _create_web_client(self, environment_config: EnvironmentConfig) -> WebClient:
+        slug = environment_config.env_slug
+        user_pool_id = StringParameter.value_for_string_parameter(self, f"/avila-labs/{slug}/cdk-platform-infra/cognito/user-pool-id")
+        app_url = StringParameter.value_for_string_parameter(self, f"/avila-labs/{slug}/web-subscriptions/chocala-web-subscriptions-{slug}/url")
+        landing_url = StringParameter.value_for_string_parameter(self, f"/avila-labs/{slug}/web-subscriptions/chocala-web-landing-{slug}/url")
+        user_pool = UserPool.from_user_pool_id(self, "ChocalaWebUserPool", user_pool_id=user_pool_id)
+        user_pool_client = UserPoolClient(
+            self,
+            "BffSubscriptionsUserPoolClient",
+            user_pool=user_pool,
+            generate_secret=True,
+            auth_flows=AuthFlow(user_password=False, user_srp=False, custom=False, admin_user_password=False),
+            o_auth=OAuthSettings(
+                flows=OAuthFlows(authorization_code_grant=True),
+                scopes=[OAuthScope.OPENID, OAuthScope.EMAIL],
+                callback_urls=[f"{app_url}/api/auth/callback"],
+                logout_urls=[landing_url],
+            ),
+            supported_identity_providers=[UserPoolClientIdentityProvider.COGNITO],
+            prevent_user_existence_errors=True,
+            enable_token_revocation=True,
+            refresh_token_validity=Duration.days(30),
+            access_token_validity=Duration.hours(1),
+            id_token_validity=Duration.hours(1),
+        )
+        client_secret = Secret(
+            self,
+            "BffSubscriptionsCognitoClientSecret",
+            secret_name=f"avila-labs/{slug}/cdk-bff-subscriptions/cognito/client-secret",
+            secret_string_value=user_pool_client.user_pool_client_secret,
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        return WebClient(client=user_pool_client, secret=client_secret)

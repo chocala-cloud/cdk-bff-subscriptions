@@ -35,6 +35,13 @@ _SESSIONS_TABLE_NAME = {
         "OutputName": "PublishOutputRefSessionsTable7C3020240F8C8DEA",
     }
 }
+_COGNITO_CLIENT_ID = {
+    "Fn::GetStackOutput": {
+        "StackName": "BffSubscriptionsData-development",
+        "Region": "eu-west-1",
+        "OutputName": "PublishOutputRefBffSubscriptionsUserPoolClientE0AE49ADD5B47D3F",
+    }
+}
 
 
 def _synth(config: EnvironmentConfig, code_path: Path) -> Template:
@@ -48,6 +55,7 @@ def _synth(config: EnvironmentConfig, code_path: Path) -> Template:
         env=env,
         code_path=code_path,
         session_storage=data.session_storage,
+        web_client=data.web_client,
     )
     return Template.from_stack(stack)
 
@@ -146,6 +154,7 @@ def test_login_function_gets_exactly_its_environment(dev: Template) -> None:
         "ENV_SLUG": "development",
         "SESSIONS_TABLE_NAME": _SESSIONS_TABLE_NAME,
         "SESSION_KEY_ARN": _SESSION_KEY_ARN,
+        "COGNITO_CLIENT_ID": _COGNITO_CLIENT_ID,
         "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authentication",
     }
 
