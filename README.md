@@ -1,57 +1,64 @@
-# Welcome to your CDK Python project!
+# cdk-bff-subscriptions
 
-This is a blank project for CDK development with Python.
+The web entry of the subscriptions API: the backend half of the web BFF. An HTTP API behind the
+Amplify proxy (`/api/*`), `lambda-auth` (OAuth 2.0 authorization code + PKCE with a confidential
+Cognito client, sessions in a cookie), the session authorizer that turns the cookie into the user
+context, and one routes stack per area that maps its HTTP routes to Lambda functions.
 
-The `cdk.json` file tells the CDK Toolkit how to execute your app.
+## Stacks
 
-This project is set up like a standard Python project. The initialization
-process also creates a virtualenv within this project, stored under the `.venv`
-directory. To create the virtualenv it assumes that there is a `python3`
-(or `python` for Windows) executable in your path with access to the `venv`
-package. If for any reason the automatic creation of the virtualenv fails,
-you can create the virtualenv manually.
+| Stack                                     | What it owns                                                                                                 |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `BffSubscriptionsData-<env-slug>`         | `sessions` table, session KMS key, the web Cognito client and its secret                                     |
+| `BffSubscriptions-<env-slug>`             | HTTP API (without a stage), the `lambda-auth` functions, the session authorizer, X-Ray, alarms               |
+| `BffSubscriptions<Area>Routes-<env-slug>` | the routes of one area and their throttling: `Auth` today, one per `cdk-modulith-core` module as they arrive |
+| `BffSubscriptionsStage-<env-slug>`        | the `$default` stage: default and per-route throttling, access logs. Deployed after every routes stack       |
+| `GithubAccessBffSubscriptions-<env-slug>` | the GitHub Actions deploy role, deployed locally only                                                        |
 
-To manually create a virtualenv on MacOS and Linux:
+## Routes
 
-```
-$ python3 -m venv .venv
-```
+| Stack                        | Routes                                                                                                  | Authorizer | Target                              |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------- | ---------- | ----------------------------------- |
+| `BffSubscriptionsAuthRoutes` | `GET /auth/login`, `GET /auth/callback`, `GET /auth/session`, `POST /auth/refresh`, `POST /auth/logout` | none       | this repo's `lambda-auth` functions |
 
-After the init process completes and the virtualenv is created, you can use the following
-step to activate your virtualenv.
+The `session` authorizer passes `{identityId, personId?}` in `requestContext.authorizer.lambda`.
 
-```
-$ source .venv/bin/activate
-```
+## Contract (SSM Parameter Store)
 
-If you are a Windows platform, you would activate the virtualenv like this:
+### Published
 
-```
-% .venv\Scripts\activate.bat
-```
+| Parameter                                              | Value                                                    | Read by                                         |
+| ------------------------------------------------------ | -------------------------------------------------------- | ----------------------------------------------- |
+| `/avila-labs/<env-slug>/cdk-bff-subscriptions/api-url` | The HTTP API's `execute-api` endpoint, no trailing slash | `web-subscriptions` (the `/api/<*>` proxy rule) |
 
-Once the virtualenv is activated, you can install the required dependencies.
+Secrets Manager: `avila-labs/<env-slug>/cdk-bff-subscriptions/cognito/client-secret`, read only by this
+repo's own Lambdas.
 
-```
-$ pip install -r requirements.txt
-```
+### Read at deploy time
 
-At this point you can now synthesize the CloudFormation template for this code.
+| Parameter                                                                                               | Producer                                |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `/avila-labs/<env-slug>/cdk-platform-infra/cognito/{user-pool-id,domain,issuer-url}`                    | `cdk-platform-infra`                    |
+| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-subscriptions-<env-slug>/url`                     | `web-subscriptions`                     |
+| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-landing-<env-slug>/url`                           | `web-subscriptions`                     |
+| `/avila-labs/<env-slug>/cdk-modulith-core/identity/{identities-table-arn,create-identity-function-arn}` | `cdk-modulith-core` (module `identity`) |
 
-```
-$ cdk synth
-```
+## Commands
 
-To add additional dependencies, for example other CDK libraries, just add
-them to your `requirements.txt` file and rerun the `python -m pip install -r requirements.txt`
-command.
+| Command                              | What it does                                                                                                |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `make install`                       | `uv sync` and the pre-commit hooks                                                                          |
+| `make check`                         | pre-commit, mypy, import-linter, complexipy, coverage, synth                                                |
+| `make test-int test-func`            | integration and functional layers (Docker)                                                                  |
+| `make test-pkg`                      | builds `dist/package` and runs it in the arm64 Lambda image (Docker)                                        |
+| `make diff-dev`, `make diff-prod`    | `cdk diff` of every stack but the access one                                                                |
+| `make deploy-dev`                    | deploys every stack but the access one to dev; `make deploy-prod` is run by the owner only                  |
+| `make diff-routes-dev ROUTES=Auth`   | `cdk diff` of one routes stack and the stage                                                                |
+| `make deploy-routes-dev ROUTES=Auth` | deploys only that routes stack and the stage (`--exclusively`); the `-prod` twins are run by the owner only |
 
-## Useful commands
+## Who can deploy
 
-- `cdk ls` list all stacks in the app
-- `cdk synth` emits the synthesized CloudFormation template
-- `cdk deploy` deploy this stack to your default AWS account/region
-- `cdk diff` compare deployed stack with current state
-- `cdk docs` open CDK documentation
-
-Enjoy!
+|        | DEV                                                     | PROD                                     |
+| ------ | ------------------------------------------------------- | ---------------------------------------- |
+| Local  | anyone with the dev SSO profile                         | the owner only                           |
+| GitHub | every push to `main`, or _Run workflow_ on _Deploy DEV_ | a `vX.Y.Z` tag, after the owner approves |
