@@ -1,12 +1,13 @@
 import hashlib
 import secrets
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from bff_subscriptions.common.util.adapter.timestamps import parse_timestamp, to_timestamp
 from bff_subscriptions.common.util.usecase.clock import get_utc_now
+from bff_subscriptions.domain.model.errors import InternalServerError
 from bff_subscriptions.domain.model.session import Session
 from bff_subscriptions.domain.port.outbound.session_repository import SessionRepository
 
@@ -28,13 +29,28 @@ class DynamoDbSessionRepository(SessionRepository):
 
     def create(self, session: Session) -> str:
         session_id = self.new_session_id()
-        self.table.put_item(Item=_to_item(session_id, session, self.clock()), ConditionExpression="attribute_not_exists(sessionId)")
+        now = self.clock()
+        self.table.put_item(Item=_to_item(session_id, session, created_at=now, updated_at=now), ConditionExpression="attribute_not_exists(sessionId)")
         return session_id
 
     def find(self, session_id: str) -> Session | None:
         response = self.table.get_item(Key={"sessionId": _hash(session_id)}, ConsistentRead=True)
         item = response.get("Item")
         return None if item is None else _to_session(session_id, item)
+
+    def update(self, session: Session) -> Session:
+        if session.session_id is None or session.created_at is None or session.updated_at is None:
+            raise ValueError("only a session read from the table can be updated")
+        now = self.clock()
+        try:
+            self.table.put_item(
+                Item=_to_item(session.session_id, session, created_at=session.created_at, updated_at=now),
+                ConditionExpression="updatedAt = :readUpdatedAt",
+                ExpressionAttributeValues={":readUpdatedAt": to_timestamp(session.updated_at)},
+            )
+        except self.table.meta.client.exceptions.ConditionalCheckFailedException as error:
+            raise InternalServerError("the session changed after it was read") from error
+        return replace(session, updated_at=now)
 
     def delete(self, session_id: str) -> None:
         self.table.delete_item(Key={"sessionId": _hash(session_id)})
@@ -44,7 +60,7 @@ def _hash(session_id: str) -> str:
     return hashlib.sha256(session_id.encode()).hexdigest()
 
 
-def _to_item(session_id: str, session: Session, created_at: datetime) -> dict[str, str | int | None]:
+def _to_item(session_id: str, session: Session, *, created_at: datetime, updated_at: datetime) -> dict[str, str | int | None]:
     return {
         "sessionId": _hash(session_id),
         "identityId": session.identity_id,
@@ -54,7 +70,7 @@ def _to_item(session_id: str, session: Session, created_at: datetime) -> dict[st
         "lastSeenAt": to_timestamp(session.last_seen_at),
         "expiresAt": to_timestamp(session.expires_at),
         "createdAt": to_timestamp(created_at),
-        "updatedAt": to_timestamp(created_at),
+        "updatedAt": to_timestamp(updated_at),
         "ttl": int((session.expires_at + _TTL_AFTER_EXPIRY).timestamp()),
     }
 

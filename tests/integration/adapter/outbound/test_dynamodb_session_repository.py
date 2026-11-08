@@ -9,6 +9,7 @@ from botocore.exceptions import ClientError
 from mypy_boto3_dynamodb.service_resource import DynamoDBServiceResource, Table
 
 from bff_subscriptions.adapter.outbound.dynamodb.dynamodb_session_repository import DynamoDbSessionRepository
+from bff_subscriptions.domain.model.errors import InternalServerError
 from bff_subscriptions.domain.model.session import Session
 from infra.stacks.bff_subscriptions_data_stack import BffSubscriptionsDataStack
 from tests.support.cdk_app import create_app
@@ -18,6 +19,7 @@ from tests.support.stubs import NOW, create_session
 pytestmark = pytest.mark.integration
 
 _SESSION_1_HASH = "84097828fc31a8c8d29210df48901a85de7fd013f686b17be77d1be29cb7a98b"
+_LATER = NOW + timedelta(hours=2)
 
 
 def _create_sessions_table(dynamodb: DynamoDBServiceResource) -> Table:
@@ -89,3 +91,57 @@ def test_deleted_session_is_gone(repository: DynamoDbSessionRepository) -> None:
     repository.delete(session_id)
 
     assert repository.find(session_id) is None
+
+
+def _later(repository: DynamoDbSessionRepository) -> DynamoDbSessionRepository:
+    return replace(repository, clock=lambda: _LATER)
+
+
+def _stored(repository: DynamoDbSessionRepository) -> Session:
+    session = repository.find(repository.create(_new_session()))
+    assert session is not None, "the session was not stored"
+    return session
+
+
+def test_updated_session_reads_back_with_a_new_updated_at(repository: DynamoDbSessionRepository) -> None:
+    read = _stored(repository)
+    changed = replace(read, person_id="person-1", revalidated_at=_LATER, last_seen_at=_LATER)
+
+    updated = _later(repository).update(changed)
+
+    assert updated == replace(changed, updated_at=_LATER)
+    assert repository.find("session-1") == updated
+
+
+def test_update_keeps_the_creation_time_and_the_ttl(repository: DynamoDbSessionRepository) -> None:
+    read = _stored(repository)
+
+    _later(repository).update(replace(read, last_seen_at=_LATER))
+
+    item = repository.table.get_item(Key={"sessionId": _SESSION_1_HASH})["Item"]
+    assert (item["createdAt"], item["ttl"]) == ("2026-10-28T09:00:00.000Z", int((NOW + timedelta(days=31)).timestamp()))
+
+
+def test_the_second_writer_of_the_same_read_loses_and_changes_nothing(repository: DynamoDbSessionRepository) -> None:
+    read = _stored(repository)
+    winner = _later(repository).update(replace(read, person_id="person-1"))
+
+    with pytest.raises(InternalServerError, match=r"^the session changed after it was read$"):
+        _later(repository).update(replace(read, last_seen_at=_LATER))
+
+    assert repository.find("session-1") == winner
+
+
+def test_update_never_resurrects_a_deleted_session(repository: DynamoDbSessionRepository) -> None:
+    read = _stored(repository)
+    repository.delete("session-1")
+
+    with pytest.raises(InternalServerError, match=r"^the session changed after it was read$"):
+        _later(repository).update(replace(read, last_seen_at=_LATER))
+
+    assert repository.find("session-1") is None
+
+
+def test_a_session_never_read_from_the_table_cannot_be_updated(repository: DynamoDbSessionRepository) -> None:
+    with pytest.raises(ValueError, match=r"^only a session read from the table can be updated$"):
+        repository.update(_new_session())

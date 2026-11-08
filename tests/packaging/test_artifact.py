@@ -17,10 +17,10 @@ _ROOT = Path(__file__).resolve().parents[2]
 _PACKAGE = _ROOT / "dist" / "package"
 _ZIP = _ROOT / "dist" / "bff_subscriptions.zip"
 _SOURCE = _ROOT / "src" / "bff_subscriptions"
-_EVENT = Path(__file__).resolve().parent / "events" / "http_api_v2_auth_callback_without_code.json"
+_EVENTS = Path(__file__).resolve().parent / "events"
 _LAMBDA_IMAGE = "public.ecr.aws/lambda/python:3.14"
-# Building the callback's port needs every variable, but no AWS call happens before the 400
-_CALLBACK_ENVIRONMENT = {
+# Building a port needs every variable, but no AWS call happens before these answers
+_ENVIRONMENT = {
     "AWS_DEFAULT_REGION": "eu-west-1",
     "SESSIONS_TABLE_NAME": "sessions",
     "SESSION_KEY_ARN": "arn:aws:kms:eu-west-1:111111111111:key/00000000-0000-0000-0000-000000000000",
@@ -81,7 +81,8 @@ def package() -> Path:
 
 
 @pytest.fixture
-def lambda_runtime(package: Path) -> Iterator[str]:
+def lambda_runtime(package: Path, request: pytest.FixtureRequest) -> Iterator[str]:
+    handler: str = request.param
     docker = shutil.which("docker")
     if docker is None or subprocess.run([docker, "info"], capture_output=True, check=False).returncode != 0:
         _skip_or_fail("Docker is not available: the Lambda runtime test needs it")
@@ -95,9 +96,9 @@ def lambda_runtime(package: Path) -> Iterator[str]:
             "--platform=linux/arm64",
             f"--publish=127.0.0.1:{port}:8080",
             f"--volume={package}:/var/task:ro",
-            *[f"--env={name}={value}" for name, value in _CALLBACK_ENVIRONMENT.items()],
+            *[f"--env={name}={value}" for name, value in _ENVIRONMENT.items()],
             _LAMBDA_IMAGE,
-            "bff_subscriptions.lambdas.callback_function.handler",
+            handler,
         ],
         capture_output=True,
         text=True,
@@ -143,10 +144,18 @@ def test_artifact_ships_pyjwt_with_its_crypto_backend(package: Path) -> None:
     assert (package / "cryptography").is_dir()
 
 
+@pytest.mark.parametrize("lambda_runtime", ["bff_subscriptions.lambdas.callback_function.handler"], indirect=True)
 def test_callback_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None:
-    event = json.loads(_EVENT.read_text())
+    event = json.loads((_EVENTS / "http_api_v2_auth_callback_without_code.json").read_text())
 
     response = _invoke(lambda_runtime, event)
 
     assert response["statusCode"] == 401
     assert response["cookies"] == ["__Host-avl-login=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax"]
+
+
+@pytest.mark.parametrize("lambda_runtime", ["bff_subscriptions.lambdas.session_authorizer_function.handler"], indirect=True)
+def test_session_authorizer_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None:
+    event = json.loads((_EVENTS / "api_gateway_authorizer_v2_session_without_cookie.json").read_text())
+
+    assert _invoke(lambda_runtime, event) == {"isAuthorized": False}

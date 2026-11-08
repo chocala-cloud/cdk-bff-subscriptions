@@ -11,6 +11,7 @@ from bff_subscriptions.domain.model.login_screen import LoginScreen
 from bff_subscriptions.domain.model.login_state import LoginState
 from bff_subscriptions.domain.model.session import Session
 from bff_subscriptions.domain.model.token import TokenSet
+from bff_subscriptions.domain.port.inbound.authorize_session_port import AuthorizeSessionInputValue, AuthorizeSessionPort
 from bff_subscriptions.domain.port.inbound.complete_login_port import CompleteLoginInputValue, CompleteLoginOutputValue, CompleteLoginPort
 from bff_subscriptions.domain.port.inbound.get_session_port import GetSessionInputValue, GetSessionPort
 from bff_subscriptions.domain.port.inbound.logout_port import LogoutInputValue, LogoutPort
@@ -73,6 +74,7 @@ def _decrypt(encrypted: str, purpose: str) -> str:
 @dataclass
 class SessionRepositoryStub(SessionRepository):
     sessions: dict[str, Session] = field(default_factory=dict)
+    updated: list[Session] = field(default_factory=list)
 
     created: int = 0
 
@@ -84,6 +86,15 @@ class SessionRepositoryStub(SessionRepository):
 
     def find(self, session_id: str) -> Session | None:
         return self.sessions.get(session_id)
+
+    def update(self, session: Session) -> Session:
+        session_id = session.session_id or ""
+        stored = self.sessions.get(session_id)
+        if stored is None or stored.updated_at != session.updated_at:
+            raise InternalServerError("the session changed after it was read")
+        self.updated.append(session)
+        self.sessions[session_id] = session
+        return session
 
     def delete(self, session_id: str) -> None:
         self.sessions.pop(session_id, None)
@@ -135,6 +146,19 @@ class IdentityClientStub(IdentityClient):
     def create(self, claims: IdTokenClaims) -> Identity:
         self.created.append(claims)
         return Identity(identity_id="identity-new", person_id=None)
+
+
+@dataclass
+class AuthorizeSessionPortStub(AuthorizeSessionPort):
+    session: Session = SESSION
+    missing: bool = False
+    received: list[AuthorizeSessionInputValue] = field(default_factory=list)
+
+    def handle(self, authorize_session_input_value: AuthorizeSessionInputValue) -> Session:
+        self.received.append(authorize_session_input_value)
+        if self.missing:
+            raise SessionNotFoundError
+        return self.session
 
 
 @dataclass

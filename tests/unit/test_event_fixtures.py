@@ -2,14 +2,14 @@ import json
 from pathlib import Path
 
 import pytest
-from aws_lambda_powertools.utilities.parser.models import APIGatewayProxyEventV2Model
+from aws_lambda_powertools.utilities.parser.models import ApiGatewayAuthorizerRequestV2, APIGatewayProxyEventV2Model
 from pydantic import BaseModel
 
 pytestmark = pytest.mark.unit
 
 _TESTS = Path(__file__).resolve().parents[1]
 _FIXTURES = sorted(_TESTS.glob("*/events/*.json"))
-_MODELS: dict[str, type[BaseModel]] = {"http_api_v2": APIGatewayProxyEventV2Model}
+_MODELS: dict[str, type[BaseModel]] = {"http_api_v2": APIGatewayProxyEventV2Model, "api_gateway_authorizer_v2": ApiGatewayAuthorizerRequestV2}
 
 
 def test_event_fixtures_exist() -> None:
