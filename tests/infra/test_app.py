@@ -22,6 +22,8 @@ def test_app_creates_every_stack_for_every_environment(tmp_path: Path) -> None:
         ("BffSubscriptionsData-production", "792289066708", "eu-west-1", True),
         ("BffSubscriptionsIdentityRoutes-development", "068889454979", "eu-west-1", False),
         ("BffSubscriptionsIdentityRoutes-production", "792289066708", "eu-west-1", True),
+        ("BffSubscriptionsPersonRoutes-development", "068889454979", "eu-west-1", False),
+        ("BffSubscriptionsPersonRoutes-production", "792289066708", "eu-west-1", True),
         ("BffSubscriptionsStage-development", "068889454979", "eu-west-1", False),
         ("BffSubscriptionsStage-production", "792289066708", "eu-west-1", True),
         ("GithubAccessBffSubscriptions-development", "068889454979", "eu-west-1", False),
@@ -31,7 +33,7 @@ def test_app_creates_every_stack_for_every_environment(tmp_path: Path) -> None:
     app.synth()
 
 
-@pytest.mark.parametrize("routes", ["Auth", "Identity"])
+@pytest.mark.parametrize("routes", ["Auth", "Identity", "Person"])
 @pytest.mark.parametrize("env_slug", ["development", "production"])
 def test_routes_stack_is_deployed_after_the_bff_stack_and_only_needs_it(tmp_path: Path, env_slug: str, routes: str) -> None:
     # Cross-stack dependencies only exist once synth resolves the references
@@ -52,6 +54,7 @@ def test_stage_stack_is_deployed_after_every_routes_stack(tmp_path: Path, env_sl
         f"BffSubscriptions-{env_slug}",
         f"BffSubscriptionsAuthRoutes-{env_slug}",
         f"BffSubscriptionsIdentityRoutes-{env_slug}",
+        f"BffSubscriptionsPersonRoutes-{env_slug}",
     ]
 
 
@@ -66,5 +69,6 @@ def test_deploy_selection_never_includes_the_access_stack(tmp_path: Path, env_sl
         f"BffSubscriptionsAuthRoutes-{env_slug}",
         f"BffSubscriptionsData-{env_slug}",
         f"BffSubscriptionsIdentityRoutes-{env_slug}",
+        f"BffSubscriptionsPersonRoutes-{env_slug}",
         f"BffSubscriptionsStage-{env_slug}",
     ]

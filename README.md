@@ -21,6 +21,7 @@ context, and one routes stack per area that maps its HTTP routes to Lambda funct
 | -------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------ |
 | `BffSubscriptionsAuthRoutes`     | `GET /auth/login`, `GET /auth/callback`, `GET /auth/session`, `POST /auth/refresh`, `POST /auth/logout` | none       | this repo's `lambda-auth` functions        |
 | `BffSubscriptionsIdentityRoutes` | `GET /v1/identities/me`                                                                                 | `session`  | `cdk-modulith-core` identity `GetIdentity` |
+| `BffSubscriptionsPersonRoutes`   | `POST /v1/people`                                                                                       | `session`  | `cdk-modulith-core` person `CreatePerson`  |
 
 The `session` authorizer passes `{identityId, personId?}` in `requestContext.authorizer.lambda`.
 
@@ -43,6 +44,7 @@ repo's own Lambdas.
 | `/avila-labs/<env-slug>/web-subscriptions/chocala-web-subscriptions-<env-slug>/url`                                               | `web-subscriptions`                     |
 | `/avila-labs/<env-slug>/web-subscriptions/chocala-web-landing-<env-slug>/url`                                                     | `web-subscriptions`                     |
 | `/avila-labs/<env-slug>/cdk-modulith-core/identity/{identities-table-arn,create-identity-function-arn,get-identity-function-arn}` | `cdk-modulith-core` (module `identity`) |
+| `/avila-labs/<env-slug>/cdk-modulith-core/person/create-person-function-arn`                                                      | `cdk-modulith-core` (module `person`)   |
 
 ## Commands
 

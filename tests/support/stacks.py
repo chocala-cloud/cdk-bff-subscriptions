@@ -7,6 +7,7 @@ from infra.config.environment import EnvironmentConfig
 from infra.stacks.bff_subscriptions_auth_routes_stack import BffSubscriptionsAuthRoutesStack
 from infra.stacks.bff_subscriptions_data_stack import BffSubscriptionsDataStack
 from infra.stacks.bff_subscriptions_identity_routes_stack import BffSubscriptionsIdentityRoutesStack
+from infra.stacks.bff_subscriptions_person_routes_stack import BffSubscriptionsPersonRoutesStack
 from infra.stacks.bff_subscriptions_stack import BffSubscriptionsStack
 from infra.stacks.bff_subscriptions_stage_stack import BffSubscriptionsStageStack
 from tests.support.cdk_app import create_app
@@ -19,6 +20,7 @@ class BffStacks:
     bff: BffSubscriptionsStack
     auth_routes: BffSubscriptionsAuthRoutesStack
     identity_routes: BffSubscriptionsIdentityRoutesStack
+    person_routes: BffSubscriptionsPersonRoutesStack
     stage: BffSubscriptionsStageStack
 
 
@@ -51,6 +53,14 @@ def create_stacks(config: EnvironmentConfig, code_path: Path) -> BffStacks:
         http_api=bff.http_api,
         session_authorizer=bff.session_authorizer,
     )
+    person_routes = BffSubscriptionsPersonRoutesStack(
+        app,
+        f"BffSubscriptionsPersonRoutes-{config.env_slug}",
+        environment_config=config,
+        env=env,
+        http_api=bff.http_api,
+        session_authorizer=bff.session_authorizer,
+    )
     stage = BffSubscriptionsStageStack(
         app,
         f"BffSubscriptionsStage-{config.env_slug}",
@@ -61,4 +71,5 @@ def create_stacks(config: EnvironmentConfig, code_path: Path) -> BffStacks:
     )
     stage.add_dependency(auth_routes)
     stage.add_dependency(identity_routes)
-    return BffStacks(data=data, bff=bff, auth_routes=auth_routes, identity_routes=identity_routes, stage=stage)
+    stage.add_dependency(person_routes)
+    return BffStacks(data=data, bff=bff, auth_routes=auth_routes, identity_routes=identity_routes, person_routes=person_routes, stage=stage)
