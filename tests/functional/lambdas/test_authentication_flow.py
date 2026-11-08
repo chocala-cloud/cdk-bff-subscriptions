@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import json
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -17,9 +18,8 @@ from moto import mock_aws
 from mypy_boto3_dynamodb.service_resource import Table
 from pytest_httpserver import HTTPServer
 
-from bff_subscriptions.adapter.outbound.dynamodb.dynamodb_session_repository import DynamoDbSessionRepository
 from bff_subscriptions.config.app_config import MissingConfigError
-from bff_subscriptions.lambdas import callback_function, login_function
+from bff_subscriptions.lambdas import callback_function, login_function, session_function
 from tests.support.events import load_event
 from tests.support.stubs import create_lambda_context
 
@@ -28,7 +28,7 @@ pytestmark = pytest.mark.functional
 _CLIENT_ID = "client-1"
 _USER_POOL_ID = "eu-west-1_test"
 _KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-_FUNCTIONS = (login_function, callback_function)
+_FUNCTIONS = (login_function, callback_function, session_function)
 
 
 @dataclass
@@ -135,7 +135,7 @@ def _cookie(set_cookie: str) -> str:
     return set_cookie.split(";", 1)[0]
 
 
-def test_a_person_logs_in_and_gets_a_session(platform: Platform) -> None:
+def test_a_person_logs_in_and_reads_the_session(platform: Platform) -> None:
     context = create_lambda_context()
 
     login = login_function.handler(_event("login"), context)
@@ -145,13 +145,13 @@ def test_a_person_logs_in_and_gets_a_session(platform: Platform) -> None:
     callback = callback_function.handler(
         _event("callback", cookies=[_cookie(login["cookies"][0])], query={"code": "code-1", "state": authorize["state"][0]}), context
     )
-
+    session_cookie = _cookie(callback["cookies"][0])
     assert (callback["statusCode"], callback["headers"]["Location"]) == (302, "/invite/abc")
     assert callback["cookies"][1] == "__Host-avl-login=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax"
-    cookie_name, _, session_id = _cookie(callback["cookies"][0]).partition("=")
-    stored = DynamoDbSessionRepository(table=boto3.resource("dynamodb").Table("sessions")).find(session_id)
-    assert stored is not None
-    assert (cookie_name, stored.identity_id, stored.person_id) == ("__Host-avl-session", "identity-ana", None)
+
+    session = session_function.handler(_event("session", cookies=[session_cookie]), context)
+    body = json.loads(session["body"])
+    assert (session["statusCode"], body["identityId"], body["personId"]) == (200, "identity-ana", None)
 
 
 def test_login_without_its_session_key_fails_while_wiring(platform: Platform, monkeypatch: pytest.MonkeyPatch) -> None:

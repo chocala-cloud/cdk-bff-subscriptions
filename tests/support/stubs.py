@@ -5,12 +5,13 @@ from typing import cast
 
 from aws_lambda_powertools.utilities.typing import LambdaContext
 
-from bff_subscriptions.domain.model.errors import InternalServerError, LoginRejectedError
+from bff_subscriptions.domain.model.errors import InternalServerError, LoginRejectedError, SessionNotFoundError
 from bff_subscriptions.domain.model.identity import Identity, IdTokenClaims
 from bff_subscriptions.domain.model.login_state import LoginState
 from bff_subscriptions.domain.model.session import Session
 from bff_subscriptions.domain.model.token import TokenSet
 from bff_subscriptions.domain.port.inbound.complete_login_port import CompleteLoginInputValue, CompleteLoginOutputValue, CompleteLoginPort
+from bff_subscriptions.domain.port.inbound.get_session_port import GetSessionInputValue, GetSessionPort
 from bff_subscriptions.domain.port.inbound.start_login_port import StartLoginInputValue, StartLoginOutputValue, StartLoginPort
 from bff_subscriptions.domain.port.outbound.authorization_server_client import AuthorizationServerClient
 from bff_subscriptions.domain.port.outbound.encryption_client import EncryptionClient
@@ -150,6 +151,18 @@ class CompleteLoginPortStub(CompleteLoginPort):
         if self.rejects:
             raise LoginRejectedError("rejected")
         return CompleteLoginOutputValue(session_id="session-1", max_age=2592000, return_to="/invite/abc")
+
+
+@dataclass
+class GetSessionPortStub(GetSessionPort):
+    missing: bool = False
+    received: list[GetSessionInputValue] = field(default_factory=list)
+
+    def handle(self, get_session_input_value: GetSessionInputValue) -> Session:
+        self.received.append(get_session_input_value)
+        if self.missing:
+            raise SessionNotFoundError
+        return SESSION
 
 
 @dataclass(frozen=True)
