@@ -17,9 +17,10 @@ context, and one routes stack per area that maps its HTTP routes to Lambda funct
 
 ## Routes
 
-| Stack                        | Routes                                                                                                  | Authorizer | Target                              |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------- | ---------- | ----------------------------------- |
-| `BffSubscriptionsAuthRoutes` | `GET /auth/login`, `GET /auth/callback`, `GET /auth/session`, `POST /auth/refresh`, `POST /auth/logout` | none       | this repo's `lambda-auth` functions |
+| Stack                            | Routes                                                                                                  | Authorizer | Target                                     |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------ |
+| `BffSubscriptionsAuthRoutes`     | `GET /auth/login`, `GET /auth/callback`, `GET /auth/session`, `POST /auth/refresh`, `POST /auth/logout` | none       | this repo's `lambda-auth` functions        |
+| `BffSubscriptionsIdentityRoutes` | `GET /v1/identities/me`                                                                                 | `session`  | `cdk-modulith-core` identity `GetIdentity` |
 
 The `session` authorizer passes `{identityId, personId?}` in `requestContext.authorizer.lambda`.
 
@@ -36,12 +37,12 @@ repo's own Lambdas.
 
 ### Read at deploy time
 
-| Parameter                                                                                               | Producer                                |
-| ------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| `/avila-labs/<env-slug>/cdk-platform-infra/cognito/{user-pool-id,domain,issuer-url}`                    | `cdk-platform-infra`                    |
-| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-subscriptions-<env-slug>/url`                     | `web-subscriptions`                     |
-| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-landing-<env-slug>/url`                           | `web-subscriptions`                     |
-| `/avila-labs/<env-slug>/cdk-modulith-core/identity/{identities-table-arn,create-identity-function-arn}` | `cdk-modulith-core` (module `identity`) |
+| Parameter                                                                                                                         | Producer                                |
+| --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `/avila-labs/<env-slug>/cdk-platform-infra/cognito/{user-pool-id,domain,issuer-url}`                                              | `cdk-platform-infra`                    |
+| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-subscriptions-<env-slug>/url`                                               | `web-subscriptions`                     |
+| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-landing-<env-slug>/url`                                                     | `web-subscriptions`                     |
+| `/avila-labs/<env-slug>/cdk-modulith-core/identity/{identities-table-arn,create-identity-function-arn,get-identity-function-arn}` | `cdk-modulith-core` (module `identity`) |
 
 ## Commands
 
