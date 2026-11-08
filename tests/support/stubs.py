@@ -12,6 +12,7 @@ from bff_subscriptions.domain.model.session import Session
 from bff_subscriptions.domain.model.token import TokenSet
 from bff_subscriptions.domain.port.inbound.complete_login_port import CompleteLoginInputValue, CompleteLoginOutputValue, CompleteLoginPort
 from bff_subscriptions.domain.port.inbound.get_session_port import GetSessionInputValue, GetSessionPort
+from bff_subscriptions.domain.port.inbound.refresh_session_port import RefreshSessionInputValue, RefreshSessionOutputValue, RefreshSessionPort
 from bff_subscriptions.domain.port.inbound.start_login_port import StartLoginInputValue, StartLoginOutputValue, StartLoginPort
 from bff_subscriptions.domain.port.outbound.authorization_server_client import AuthorizationServerClient
 from bff_subscriptions.domain.port.outbound.encryption_client import EncryptionClient
@@ -163,6 +164,18 @@ class GetSessionPortStub(GetSessionPort):
         if self.missing:
             raise SessionNotFoundError
         return SESSION
+
+
+@dataclass
+class RefreshSessionPortStub(RefreshSessionPort):
+    missing: bool = False
+    received: list[RefreshSessionInputValue] = field(default_factory=list)
+
+    def handle(self, refresh_session_input_value: RefreshSessionInputValue) -> RefreshSessionOutputValue:
+        self.received.append(refresh_session_input_value)
+        if self.missing:
+            raise SessionNotFoundError
+        return RefreshSessionOutputValue(session_id="session-2", max_age=2588400, session=SESSION)
 
 
 @dataclass(frozen=True)

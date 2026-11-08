@@ -1,0 +1,52 @@
+from functools import lru_cache
+from typing import Any
+
+from aws_lambda_powertools import Logger
+from aws_lambda_powertools.logging import correlation_paths
+from aws_lambda_powertools.utilities.typing import LambdaContext
+
+from bff_subscriptions.adapter.inbound.http.refresh_controller import handle
+from bff_subscriptions.domain.port.inbound.refresh_session_port import RefreshSessionPort
+
+logger = Logger()
+
+_COGNITO_TIMEOUT_SECONDS = 3.0
+
+
+@lru_cache(maxsize=1)
+def _build_port() -> RefreshSessionPort:
+    from functools import partial
+
+    import boto3
+    import httpx
+
+    from bff_subscriptions.adapter.outbound.cognito.cognito_authorization_server_client import CognitoAuthorizationServerClient
+    from bff_subscriptions.adapter.outbound.dynamodb.dynamodb_session_repository import DynamoDbSessionRepository
+    from bff_subscriptions.adapter.outbound.identity.modulith_identity_client import ModulithIdentityClient
+    from bff_subscriptions.adapter.outbound.kms.kms_encryption_client import KmsEncryptionClient
+    from bff_subscriptions.adapter.outbound.secretsmanager.client_secret import get_client_secret
+    from bff_subscriptions.config.app_config import read_env
+    from bff_subscriptions.domain.usecase.refresh_session_use_case import RefreshSessionUseCase
+
+    dynamodb = boto3.resource("dynamodb")
+
+    return RefreshSessionUseCase(
+        session_repository=DynamoDbSessionRepository(table=dynamodb.Table(read_env("SESSIONS_TABLE_NAME"))),
+        encryption_client=KmsEncryptionClient(kms=boto3.client("kms"), key_arn=read_env("SESSION_KEY_ARN")),
+        authorization_server_client=CognitoAuthorizationServerClient(
+            domain=read_env("COGNITO_DOMAIN"),
+            client_id=read_env("COGNITO_CLIENT_ID"),
+            redirect_uri=read_env("COGNITO_REDIRECT_URI"),
+            http=httpx.Client(timeout=_COGNITO_TIMEOUT_SECONDS),
+            read_client_secret=partial(get_client_secret, read_env("COGNITO_CLIENT_SECRET_ARN")),
+        ),
+        identity_client=ModulithIdentityClient(
+            identities=dynamodb.Table(read_env("IDENTITIES_TABLE_ARN")),
+            user_pool_id=read_env("COGNITO_USER_POOL_ID"),
+        ),
+    )
+
+
+@logger.inject_lambda_context(correlation_id_path=correlation_paths.API_GATEWAY_HTTP)
+def handler(event: dict[str, Any], context: LambdaContext) -> dict[str, Any]:
+    return handle(event, _build_port())

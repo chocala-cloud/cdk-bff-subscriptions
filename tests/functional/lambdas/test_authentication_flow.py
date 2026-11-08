@@ -19,7 +19,7 @@ from mypy_boto3_dynamodb.service_resource import Table
 from pytest_httpserver import HTTPServer
 
 from bff_subscriptions.config.app_config import MissingConfigError
-from bff_subscriptions.lambdas import callback_function, login_function, session_function
+from bff_subscriptions.lambdas import callback_function, login_function, refresh_function, session_function
 from tests.support.events import load_event
 from tests.support.stubs import create_lambda_context
 
@@ -28,7 +28,7 @@ pytestmark = pytest.mark.functional
 _CLIENT_ID = "client-1"
 _USER_POOL_ID = "eu-west-1_test"
 _KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-_FUNCTIONS = (login_function, callback_function, session_function)
+_FUNCTIONS = (login_function, callback_function, session_function, refresh_function)
 
 
 @dataclass
@@ -135,7 +135,7 @@ def _cookie(set_cookie: str) -> str:
     return set_cookie.split(";", 1)[0]
 
 
-def test_a_person_logs_in_and_reads_the_session(platform: Platform) -> None:
+def test_a_person_logs_in_reads_the_session_and_refreshes_it(platform: Platform) -> None:
     context = create_lambda_context()
 
     login = login_function.handler(_event("login"), context)
@@ -145,13 +145,25 @@ def test_a_person_logs_in_and_reads_the_session(platform: Platform) -> None:
     callback = callback_function.handler(
         _event("callback", cookies=[_cookie(login["cookies"][0])], query={"code": "code-1", "state": authorize["state"][0]}), context
     )
-    session_cookie = _cookie(callback["cookies"][0])
+    first_session_cookie = _cookie(callback["cookies"][0])
     assert (callback["statusCode"], callback["headers"]["Location"]) == (302, "/invite/abc")
     assert callback["cookies"][1] == "__Host-avl-login=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax"
 
-    session = session_function.handler(_event("session", cookies=[session_cookie]), context)
+    session = session_function.handler(_event("session", cookies=[first_session_cookie]), context)
     body = json.loads(session["body"])
     assert (session["statusCode"], body["identityId"], body["personId"]) == (200, "identity-ana", None)
+
+    platform.identities.update_item(
+        Key={"providerSubject": f"cognito#{_USER_POOL_ID}#sub-ana"},
+        UpdateExpression="SET personId = :p",
+        ExpressionAttributeValues={":p": "person-ana"},
+    )
+    refresh = refresh_function.handler(_event("refresh", cookies=[first_session_cookie]), context)
+    rotated_session_cookie = _cookie(refresh["cookies"][0])
+    assert (refresh["statusCode"], json.loads(refresh["body"])["personId"]) == (200, "person-ana")
+    assert rotated_session_cookie != first_session_cookie
+    assert session_function.handler(_event("session", cookies=[first_session_cookie]), context)["statusCode"] == 401
+    assert session_function.handler(_event("session", cookies=[rotated_session_cookie]), context)["statusCode"] == 200
 
 
 def test_login_without_its_session_key_fails_while_wiring(platform: Platform, monkeypatch: pytest.MonkeyPatch) -> None:
