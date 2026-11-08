@@ -4,9 +4,12 @@ from typing import Any
 
 from aws_cdk import Duration, RemovalPolicy, Stack, Tags
 from aws_cdk.aws_apigatewayv2 import HttpApi, HttpAuthorizer, HttpAuthorizerType
+from aws_cdk.aws_cloudwatch import Alarm, MathExpression, TreatMissingData
+from aws_cdk.aws_cloudwatch_actions import SnsAction
 from aws_cdk.aws_iam import PolicyStatement, ServicePrincipal
-from aws_cdk.aws_lambda import Architecture, Code, Function, LoggingFormat, Runtime
+from aws_cdk.aws_lambda import Architecture, Code, Function, LoggingFormat, Runtime, Tracing
 from aws_cdk.aws_logs import LogGroup, RetentionDays
+from aws_cdk.aws_sns import Topic
 from aws_cdk.aws_ssm import StringParameter
 from constructs import Construct
 
@@ -41,7 +44,8 @@ class BffSubscriptionsStack(Stack):
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
-        http_api = HttpApi(self, "HttpApi", api_name=f"bff-subscriptions-{environment_config.env_slug}")
+        # BffSubscriptionsStage owns the $default stage: a default stage created here would clash with it
+        http_api = HttpApi(self, "HttpApi", api_name=f"bff-subscriptions-{environment_config.env_slug}", create_default_stage=False)
 
         StringParameter(
             self,
@@ -53,6 +57,7 @@ class BffSubscriptionsStack(Stack):
         self.http_api = http_api
         self.authentication_functions = self._add_authentication(environment_config, code_path, session_storage, web_client)
         self.session_authorizer = self._add_authorization(http_api, environment_config, code_path, session_storage, web_client)
+        self._add_alarms(http_api, environment_config)
 
         Tags.of(self).add("Project", "cdk-bff-subscriptions")
         Tags.of(self).add("Environment", environment_config.env)
@@ -96,6 +101,7 @@ class BffSubscriptionsStack(Stack):
             "timeout": Duration.seconds(10),
             "logging_format": LoggingFormat.JSON,
             "log_group": authentication_lambda_log_group,
+            "tracing": Tracing.ACTIVE,
         }
 
         authentication_login_function = Function(
@@ -244,6 +250,7 @@ class BffSubscriptionsStack(Stack):
             timeout=Duration.seconds(5),
             logging_format=LoggingFormat.JSON,
             log_group=authorization_lambda_log_group,
+            tracing=Tracing.ACTIVE,
             environment={
                 "SESSIONS_TABLE_NAME": session_storage.table.table_name,
                 "SESSION_KEY_ARN": session_storage.key.key_arn,
@@ -282,3 +289,49 @@ class BffSubscriptionsStack(Stack):
             ),
         )
         return session_authorizer
+
+    def _add_alarms(self, http_api: HttpApi, environment_config: EnvironmentConfig) -> None:
+        env_slug = environment_config.env_slug
+        alarm_topic = Topic(self, "AlarmTopic", topic_name=f"bff-subscriptions-alarms-{env_slug}")
+        functions = [child for child in self.node.children if isinstance(child, Function)]
+
+        api_server_error_alarm = Alarm(
+            self,
+            "ApiServerErrorAlarm",
+            alarm_name=f"bff-subscriptions-api-5xx-{env_slug}",
+            metric=http_api.metric_server_error(),
+            threshold=1,
+            evaluation_periods=1,
+            treat_missing_data=TreatMissingData.NOT_BREACHING,
+        )
+        api_server_error_alarm.add_alarm_action(SnsAction(alarm_topic))
+
+        lambda_error_alarm = Alarm(
+            self,
+            "LambdaErrorAlarm",
+            alarm_name=f"bff-subscriptions-lambda-errors-{env_slug}",
+            metric=MathExpression(
+                expression="SUM(METRICS())",
+                using_metrics={f"errors{index}": function.metric_errors() for index, function in enumerate(functions)},
+                label="Errors of every function",
+            ),
+            threshold=1,
+            evaluation_periods=1,
+            treat_missing_data=TreatMissingData.NOT_BREACHING,
+        )
+        lambda_error_alarm.add_alarm_action(SnsAction(alarm_topic))
+
+        lambda_throttle_alarm = Alarm(
+            self,
+            "LambdaThrottleAlarm",
+            alarm_name=f"bff-subscriptions-lambda-throttles-{env_slug}",
+            metric=MathExpression(
+                expression="SUM(METRICS())",
+                using_metrics={f"throttles{index}": function.metric_throttles() for index, function in enumerate(functions)},
+                label="Throttles of every function",
+            ),
+            threshold=1,
+            evaluation_periods=1,
+            treat_missing_data=TreatMissingData.NOT_BREACHING,
+        )
+        lambda_throttle_alarm.add_alarm_action(SnsAction(alarm_topic))

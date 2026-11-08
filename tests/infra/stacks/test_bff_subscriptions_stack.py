@@ -20,6 +20,7 @@ _TAG_LIST = [
 ]
 _TAG_MAP = {"Environment": "DEVELOPMENT", "ManagedBy": "cdk", "Project": "cdk-bff-subscriptions"}
 _FUNCTIONS = ("login", "callback", "session", "refresh", "logout")
+_XRAY = {"Action": ["xray:PutTelemetryRecords", "xray:PutTraceSegments"], "Effect": "Allow", "Resource": "*"}
 
 
 def _data_output(output_name: str) -> dict[str, Any]:
@@ -76,9 +77,9 @@ def prod(tmp_path: Path) -> Template:
     return _synth(create_config(env="PRODUCTION"), tmp_path)
 
 
-def test_owns_the_api_its_url_its_authorizer_and_six_functions_but_no_route(dev: Template) -> None:
+def test_owns_the_api_its_url_its_authorizer_six_functions_and_their_alarms_but_no_route_or_stage(dev: Template) -> None:
     dev.resource_count_is("AWS::ApiGatewayV2::Api", 1)
-    dev.resource_count_is("AWS::ApiGatewayV2::Stage", 1)
+    dev.resource_count_is("AWS::ApiGatewayV2::Stage", 0)
     dev.resource_count_is("AWS::ApiGatewayV2::Authorizer", 1)
     dev.resource_count_is("AWS::ApiGatewayV2::Route", 0)
     dev.resource_count_is("AWS::ApiGatewayV2::Integration", 0)
@@ -88,6 +89,8 @@ def test_owns_the_api_its_url_its_authorizer_and_six_functions_but_no_route(dev:
     dev.resource_count_is("AWS::IAM::Role", 6)
     dev.resource_count_is("AWS::IAM::Policy", 6)
     dev.resource_count_is("AWS::Logs::LogGroup", 2)
+    dev.resource_count_is("AWS::SNS::Topic", 1)
+    dev.resource_count_is("AWS::CloudWatch::Alarm", 3)
 
 
 def test_http_api_is_an_http_api_without_cors(dev: Template) -> None:
@@ -95,10 +98,6 @@ def test_http_api_is_an_http_api_without_cors(dev: Template) -> None:
         "AWS::ApiGatewayV2::Api",
         {"Name": "bff-subscriptions-development", "ProtocolType": "HTTP", "CorsConfiguration": Match.absent()},
     )
-
-
-def test_http_api_auto_deploys_its_default_stage(dev: Template) -> None:
-    dev.has_resource_properties("AWS::ApiGatewayV2::Stage", {"StageName": "$default", "AutoDeploy": True})
 
 
 def test_publishes_the_api_url_and_nothing_else(dev: Template) -> None:
@@ -280,6 +279,7 @@ def test_authorizer_function_can_revalidate_and_rewrite_sessions_and_nothing_els
     identities_arn = _ssm(dev, "/avila-labs/development/cdk-modulith-core/identity/identities-table-arn")
 
     assert _statements(dev, "session", "authorization") == [
+        _XRAY,
         _allow("kms:Decrypt", _SESSION_KEY_ARN),
         _allow(["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem"], _SESSIONS_TABLE_ARN),
         _allow(["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"], _CLIENT_SECRET_ARN),
@@ -294,22 +294,24 @@ def test_each_function_can_do_exactly_its_use_case_on_its_own_resources(dev: Tem
     statements = {name: _statements(dev, name) for name in _FUNCTIONS}
 
     assert statements == {
-        "login": [_allow("kms:Encrypt", _SESSION_KEY_ARN)],
+        "login": [_XRAY, _allow("kms:Encrypt", _SESSION_KEY_ARN)],
         "callback": [
+            _XRAY,
             _allow(["kms:Decrypt", "kms:Encrypt"], _SESSION_KEY_ARN),
             _allow("dynamodb:PutItem", _SESSIONS_TABLE_ARN),
             _allow(["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"], _CLIENT_SECRET_ARN),
             _allow("dynamodb:GetItem", identities_arn),
             _allow("lambda:InvokeFunction", create_identity_arn),
         ],
-        "session": [_allow("dynamodb:GetItem", _SESSIONS_TABLE_ARN)],
+        "session": [_XRAY, _allow("dynamodb:GetItem", _SESSIONS_TABLE_ARN)],
         "refresh": [
+            _XRAY,
             _allow(["kms:Decrypt", "kms:Encrypt"], _SESSION_KEY_ARN),
             _allow(["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem"], _SESSIONS_TABLE_ARN),
             _allow(["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"], _CLIENT_SECRET_ARN),
             _allow("dynamodb:Query", {"Fn::Join": ["", [identities_arn, "/index/byIdentityId"]]}),
         ],
-        "logout": [_allow("dynamodb:DeleteItem", _SESSIONS_TABLE_ARN)],
+        "logout": [_XRAY, _allow("dynamodb:DeleteItem", _SESSIONS_TABLE_ARN)],
     }
 
 
@@ -319,7 +321,77 @@ def test_no_statement_grants_a_wildcard(dev: Template) -> None:
 
     wildcards = [statement for statement in statements if "*" in json.dumps(statement["Action"]) or "*" in json.dumps(statement["Resource"])]
 
-    assert wildcards == []
+    # X-Ray has no resource-level permissions: its two actions are the only wildcard allowed, once per function
+    assert wildcards == [_XRAY] * 6
+
+
+def test_every_function_is_traced(dev: Template) -> None:
+    functions = dev.find_resources("AWS::Lambda::Function")
+    assert functions, "no function in the template: the tracing check would be vacuous"
+
+    assert [function["Properties"]["TracingConfig"] for function in functions.values()] == [{"Mode": "Active"}] * len(functions)
+
+
+def test_alarms_notify_the_alarm_topic(dev: Template) -> None:
+    alarms = dev.find_resources("AWS::CloudWatch::Alarm")
+    assert alarms, "no alarm in the template: the action check would be vacuous"
+
+    dev.has_resource_properties("AWS::SNS::Topic", {"TopicName": "bff-subscriptions-alarms-development"})
+    assert [alarm["Properties"]["AlarmActions"] for alarm in alarms.values()] == [[{"Ref": "AlarmTopicD01E77F9"}]] * 3
+
+
+def test_api_5xx_alarm_fires_on_the_first_server_error(dev: Template) -> None:
+    dev.has_resource_properties(
+        "AWS::CloudWatch::Alarm",
+        {
+            "AlarmName": "bff-subscriptions-api-5xx-development",
+            "Namespace": "AWS/ApiGateway",
+            "MetricName": "5xx",
+            "Dimensions": [{"Name": "ApiId", "Value": {"Ref": "HttpApiF5A9A8A7"}}],
+            "Statistic": "Sum",
+            "Period": 300,
+            "Threshold": 1,
+            "EvaluationPeriods": 1,
+            "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+            "TreatMissingData": "notBreaching",
+        },
+    )
+
+
+def _summed_functions(template: Template, alarm_name: str, metric_name: str) -> list[str]:
+    alarms = template.find_resources("AWS::CloudWatch::Alarm", {"Properties": {"AlarmName": alarm_name}})
+    assert len(alarms) == 1, f"expected exactly one alarm named {alarm_name}"
+    alarm = next(iter(alarms.values()))["Properties"]
+    expression, *metrics = alarm["Metrics"]
+
+    assert (expression["Expression"], expression["Label"]) == ("SUM(METRICS())", f"{metric_name} of every function")
+    assert (alarm["Threshold"], alarm["EvaluationPeriods"], alarm["ComparisonOperator"], alarm["TreatMissingData"]) == (
+        1,
+        1,
+        "GreaterThanOrEqualToThreshold",
+        "notBreaching",
+    )
+    assert {(metric["MetricStat"]["Metric"]["MetricName"], metric["MetricStat"]["Stat"], metric["MetricStat"]["Period"]) for metric in metrics} == {
+        (metric_name, "Sum", 300)
+    }
+    return sorted(metric["MetricStat"]["Metric"]["Dimensions"][0]["Value"]["Ref"] for metric in metrics)
+
+
+@pytest.mark.parametrize(("alarm_name", "metric_name"), [("lambda-errors", "Errors"), ("lambda-throttles", "Throttles")])
+def test_lambda_alarm_sums_every_function_of_the_stack_within_the_cloudwatch_limit(dev: Template, alarm_name: str, metric_name: str) -> None:
+    functions = sorted(dev.find_resources("AWS::Lambda::Function"))
+
+    summed = _summed_functions(dev, f"bff-subscriptions-{alarm_name}-development", metric_name)
+
+    assert summed == functions
+    # CloudWatch accepts at most 10 metrics in an alarm's math expression
+    assert len(summed) <= 10
+
+
+def test_production_alarms_sum_its_own_functions(prod: Template) -> None:
+    functions = sorted(prod.find_resources("AWS::Lambda::Function"))
+
+    assert _summed_functions(prod, "bff-subscriptions-lambda-errors-production", "Errors") == functions
 
 
 def test_every_handler_resolves_to_a_function(dev: Template) -> None:
@@ -351,11 +423,12 @@ def test_production_reads_only_production_parameters(prod: Template) -> None:
         ("AWS::Lambda::Function", _TAG_LIST),
         ("AWS::IAM::Role", _TAG_LIST),
         ("AWS::Logs::LogGroup", _TAG_LIST),
+        ("AWS::SNS::Topic", _TAG_LIST),
+        ("AWS::CloudWatch::Alarm", _TAG_LIST),
         ("AWS::ApiGatewayV2::Api", _TAG_MAP),
-        ("AWS::ApiGatewayV2::Stage", _TAG_MAP),
         ("AWS::SSM::Parameter", _TAG_MAP),
     ],
-    ids=["function", "role", "log-group", "api", "stage", "parameter"],
+    ids=["function", "role", "log-group", "topic", "alarm", "api", "parameter"],
 )
 def test_resources_are_tagged(dev: Template, resource_type: str, tags: object) -> None:
     resources = dev.find_resources(resource_type)
@@ -367,6 +440,8 @@ def test_resources_are_tagged(dev: Template, resource_type: str, tags: object) -
 def test_logical_ids_never_change(dev: Template) -> None:
     # Renaming a construct ID makes CloudFormation replace the resource
     assert set(dev.to_json()["Resources"]) == {
+        "AlarmTopicD01E77F9",
+        "ApiServerErrorAlarm0098B6E3",
         "ApiUrlParameterF80EB5D4",
         "AuthenticationCallbackFunction5609DFB2",
         "AuthenticationCallbackFunctionServiceRole61723CF9",
@@ -389,7 +464,8 @@ def test_logical_ids_never_change(dev: Template) -> None:
         "AuthorizationSessionFunctionServiceRoleA18AED51",
         "AuthorizationSessionFunctionServiceRoleDefaultPolicy0E788722",
         "AuthorizationSessionFunctionSessionAuthorizerInvokePermissionD4C58886",
-        "HttpApiDefaultStage3EEB07D6",
         "HttpApiF5A9A8A7",
+        "LambdaErrorAlarm646BFA4C",
+        "LambdaThrottleAlarmA29C5C15",
         "SessionAuthorizer15127555",
     }

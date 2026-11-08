@@ -7,9 +7,12 @@ from constructs import Construct
 
 from infra.config.environment import EnvironmentConfig
 from infra.stacks.bff_subscriptions_stack import AuthenticationFunctions
+from infra.stacks.bff_subscriptions_stage_stack import RouteThrottle
 
 
 class BffSubscriptionsAuthRoutesStack(Stack):
+    route_throttles: tuple[RouteThrottle, ...]
+
     def __init__(
         self,
         scope: Construct,
@@ -56,6 +59,14 @@ class BffSubscriptionsAuthRoutesStack(Stack):
             http_api=http_api,
             route_key=HttpRouteKey.with_("/auth/logout", HttpMethod.POST),
             integration=HttpLambdaIntegration("AuthenticationLogoutIntegration", authentication_functions.logout),
+        )
+
+        self.route_throttles = (
+            RouteThrottle(route_key="GET /auth/login", rate_limit=20, burst_limit=40),
+            RouteThrottle(route_key="GET /auth/callback", rate_limit=20, burst_limit=40),
+            RouteThrottle(route_key="GET /auth/session", rate_limit=20, burst_limit=40),
+            RouteThrottle(route_key="POST /auth/refresh", rate_limit=20, burst_limit=40),
+            RouteThrottle(route_key="POST /auth/logout", rate_limit=20, burst_limit=40),
         )
 
         Tags.of(self).add("Project", "cdk-bff-subscriptions")

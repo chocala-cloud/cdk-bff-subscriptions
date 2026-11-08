@@ -56,15 +56,16 @@ diff-prod:
 deploy-prod:
 	$(CDK) deploy 'BffSubscriptions*-production' --profile $(PROD_PROFILE)
 
-# ROUTES names one routes stack (Auth, Identity, Person...); --exclusively leaves the stacks it reads from alone
+# ROUTES names one routes stack (Auth, Identity, Person...); --exclusively leaves the stacks it reads from alone,
+# and the stage goes too because it holds the route settings
 diff-routes-dev:
-	$(CDK) diff 'BffSubscriptions$(ROUTES)Routes-development' --profile $(DEV_PROFILE)
+	$(CDK) diff 'BffSubscriptions$(ROUTES)Routes-development' 'BffSubscriptionsStage-development' --profile $(DEV_PROFILE)
 
 deploy-routes-dev:
-	$(CDK) deploy --exclusively 'BffSubscriptions$(ROUTES)Routes-development' --profile $(DEV_PROFILE)
+	$(CDK) deploy --exclusively 'BffSubscriptions$(ROUTES)Routes-development' 'BffSubscriptionsStage-development' --profile $(DEV_PROFILE)
 
 diff-routes-prod:
-	$(CDK) diff 'BffSubscriptions$(ROUTES)Routes-production' --profile $(PROD_PROFILE)
+	$(CDK) diff 'BffSubscriptions$(ROUTES)Routes-production' 'BffSubscriptionsStage-production' --profile $(PROD_PROFILE)
 
 deploy-routes-prod:
-	$(CDK) deploy --exclusively 'BffSubscriptions$(ROUTES)Routes-production' --profile $(PROD_PROFILE)
+	$(CDK) deploy --exclusively 'BffSubscriptions$(ROUTES)Routes-production' 'BffSubscriptionsStage-production' --profile $(PROD_PROFILE)
