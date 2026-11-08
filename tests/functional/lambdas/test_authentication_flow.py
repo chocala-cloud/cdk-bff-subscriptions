@@ -171,6 +171,22 @@ def test_a_person_logs_in_reads_the_session_refreshes_and_logs_out(platform: Pla
     assert session_function.handler(_event("session", cookies=[rotated_session_cookie]), context)["statusCode"] == 401
 
 
+def test_sign_up_sends_the_person_to_cognito_sign_up_with_the_pkce_request(platform: Platform) -> None:
+    login = login_function.handler(_event("login", query={"screen": "signup"}), create_lambda_context())
+
+    location = urlsplit(login["headers"]["Location"])
+    assert (login["statusCode"], location.netloc, location.path) == (302, "auth.test", "/signup")
+    assert set(parse_qs(location.query)) == {
+        "response_type",
+        "client_id",
+        "redirect_uri",
+        "scope",
+        "state",
+        "code_challenge",
+        "code_challenge_method",
+    }
+
+
 def test_login_without_its_session_key_fails_while_wiring(platform: Platform, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SESSION_KEY_ARN")
 

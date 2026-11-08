@@ -5,6 +5,7 @@ import pytest
 
 from bff_subscriptions.adapter.outbound.cognito.cognito_authorization_server_client import CognitoAuthorizationServerClient
 from bff_subscriptions.domain.model.errors import InternalServerError
+from bff_subscriptions.domain.model.login_screen import LoginScreen
 
 pytestmark = pytest.mark.unit
 
@@ -17,8 +18,16 @@ _URLS_ONLY = CognitoAuthorizationServerClient(
 
 
 def test_authorization_url_asks_for_a_pkce_code_with_openid_and_email() -> None:
-    assert _URLS_ONLY.build_authorization_url("state-1", "challenge-1") == (
+    assert _URLS_ONLY.build_authorization_url("state-1", "challenge-1", LoginScreen.SIGN_IN) == (
         "https://auth.dev.chocala.cloud/oauth2/authorize?response_type=code&client_id=client-1"
+        "&redirect_uri=https%3A%2F%2Fapp.dev.chocala.cloud%2Fapi%2Fauth%2Fcallback&scope=openid+email"
+        "&state=state-1&code_challenge=challenge-1&code_challenge_method=S256"
+    )
+
+
+def test_sign_up_url_opens_cognito_sign_up_with_the_same_pkce_request() -> None:
+    assert _URLS_ONLY.build_authorization_url("state-1", "challenge-1", LoginScreen.SIGN_UP) == (
+        "https://auth.dev.chocala.cloud/signup?response_type=code&client_id=client-1"
         "&redirect_uri=https%3A%2F%2Fapp.dev.chocala.cloud%2Fapi%2Fauth%2Fcallback&scope=openid+email"
         "&state=state-1&code_challenge=challenge-1&code_challenge_method=S256"
     )

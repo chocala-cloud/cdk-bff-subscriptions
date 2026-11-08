@@ -1,10 +1,13 @@
 from dataclasses import dataclass
 from typing import Protocol
 
+from bff_subscriptions.domain.model.login_screen import LoginScreen
+
 
 @dataclass(frozen=True, slots=True)
 class StartLoginInputValue:
     return_to: str | None
+    screen: LoginScreen
 
 
 @dataclass(frozen=True, slots=True)

@@ -7,6 +7,7 @@ from aws_lambda_powertools.utilities.typing import LambdaContext
 
 from bff_subscriptions.domain.model.errors import InternalServerError, LoginRejectedError, SessionNotFoundError
 from bff_subscriptions.domain.model.identity import Identity, IdTokenClaims
+from bff_subscriptions.domain.model.login_screen import LoginScreen
 from bff_subscriptions.domain.model.login_state import LoginState
 from bff_subscriptions.domain.model.session import Session
 from bff_subscriptions.domain.model.token import TokenSet
@@ -93,10 +94,12 @@ class AuthorizationServerClientStub(AuthorizationServerClient):
     tokens: TokenSet = field(default_factory=lambda: TokenSet(id_token="id-token", refresh_token="refresh-token"))
     claims: IdTokenClaims = field(default_factory=lambda: IdTokenClaims(subject="sub-ana", username="ana"))
     rejects: bool = False
+    screens: list[LoginScreen] = field(default_factory=list)
     exchanged: list[tuple[str, str]] = field(default_factory=list)
     refreshed: list[str] = field(default_factory=list)
 
-    def build_authorization_url(self, state: str, code_challenge: str) -> str:
+    def build_authorization_url(self, state: str, code_challenge: str, screen: LoginScreen) -> str:
+        self.screens.append(screen)
         return f"https://auth.test/oauth2/authorize?state={state}&code_challenge={code_challenge}"
 
     def build_logout_url(self) -> str:

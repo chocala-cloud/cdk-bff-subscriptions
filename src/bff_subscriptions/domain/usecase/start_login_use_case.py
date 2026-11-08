@@ -29,7 +29,9 @@ class StartLoginUseCase(StartLoginPort):
         )
         code_challenge = _build_code_challenge(login_state.code_verifier)
 
-        authorization_url = self.authorization_server_client.build_authorization_url(login_state.state, code_challenge)
+        authorization_url = self.authorization_server_client.build_authorization_url(
+            login_state.state, code_challenge, start_login_input_value.screen
+        )
         encrypted_login_state = self.encryption_client.encrypt_login_state(login_state)
 
         return StartLoginOutputValue(authorization_url=authorization_url, encrypted_login_state=encrypted_login_state)

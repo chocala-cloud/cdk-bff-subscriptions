@@ -8,6 +8,7 @@ import jwt
 
 from bff_subscriptions.domain.model.errors import InternalServerError
 from bff_subscriptions.domain.model.identity import IdTokenClaims
+from bff_subscriptions.domain.model.login_screen import LoginScreen
 from bff_subscriptions.domain.model.token import TokenSet
 from bff_subscriptions.domain.port.outbound.authorization_server_client import AuthorizationServerClient
 
@@ -23,7 +24,8 @@ class CognitoAuthorizationServerClient(AuthorizationServerClient):
     jwks_client: jwt.PyJWKClient | None = None
     issuer: str | None = None
 
-    def build_authorization_url(self, state: str, code_challenge: str) -> str:
+    def build_authorization_url(self, state: str, code_challenge: str, screen: LoginScreen) -> str:
+        path = "signup" if screen is LoginScreen.SIGN_UP else "oauth2/authorize"
         query = urlencode(
             {
                 "response_type": "code",
@@ -35,7 +37,7 @@ class CognitoAuthorizationServerClient(AuthorizationServerClient):
                 "code_challenge_method": "S256",
             }
         )
-        return f"https://{self.domain}/oauth2/authorize?{query}"
+        return f"https://{self.domain}/{path}?{query}"
 
     def build_logout_url(self) -> str:
         if self.logout_uri is None:

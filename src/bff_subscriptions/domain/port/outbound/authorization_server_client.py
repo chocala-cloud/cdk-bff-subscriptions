@@ -1,11 +1,12 @@
 from typing import Protocol
 
 from bff_subscriptions.domain.model.identity import IdTokenClaims
+from bff_subscriptions.domain.model.login_screen import LoginScreen
 from bff_subscriptions.domain.model.token import TokenSet
 
 
 class AuthorizationServerClient(Protocol):
-    def build_authorization_url(self, state: str, code_challenge: str) -> str: ...
+    def build_authorization_url(self, state: str, code_challenge: str, screen: LoginScreen) -> str: ...
 
     def build_logout_url(self) -> str: ...
 
