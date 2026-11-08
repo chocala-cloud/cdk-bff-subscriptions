@@ -69,7 +69,7 @@ def create_stacks(config: EnvironmentConfig, code_path: Path) -> BffStacks:
         http_api=bff.http_api,
         route_throttles=auth_routes.route_throttles,
     )
-    stage.add_dependency(auth_routes)
-    stage.add_dependency(identity_routes)
-    stage.add_dependency(person_routes)
+    stage.add_stack_dependency(auth_routes)
+    stage.add_stack_dependency(identity_routes)
+    stage.add_stack_dependency(person_routes)
     return BffStacks(data=data, bff=bff, auth_routes=auth_routes, identity_routes=identity_routes, person_routes=person_routes, stage=stage)

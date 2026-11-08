@@ -76,9 +76,9 @@ def build_app(code_path: Path = LAMBDA_CODE) -> App:
             termination_protection=config.termination_protection,
             description=f"BFF Subscriptions Stage Stack ({config.env} - BFF Subscriptions)",
         )
-        stage_stack.add_dependency(auth_routes_stack)
-        stage_stack.add_dependency(identity_routes_stack)
-        stage_stack.add_dependency(person_routes_stack)
+        stage_stack.add_stack_dependency(auth_routes_stack)
+        stage_stack.add_stack_dependency(identity_routes_stack)
+        stage_stack.add_stack_dependency(person_routes_stack)
         GithubAccessStack(
             app,
             f"GithubAccessBffSubscriptions-{config.env_slug}",
