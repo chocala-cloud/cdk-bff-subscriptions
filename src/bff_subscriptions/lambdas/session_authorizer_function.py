@@ -10,7 +10,7 @@ from bff_subscriptions.domain.port.inbound.authorize_session_port import Authori
 
 logger = Logger()
 
-# API Gateway gives an authorizer 10 seconds; the function's own timeout is 5
+# API Gateway waits 10 seconds for an authorizer: a slow Cognito must not use them up
 _COGNITO_TIMEOUT_SECONDS = 2.0
 
 

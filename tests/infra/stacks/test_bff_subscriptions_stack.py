@@ -169,11 +169,11 @@ def test_function_runs_the_artifact_on_python_314_arm64(dev: Template, name: str
         "python3.14",
         ["arm64"],
     )
-    assert (properties["MemorySize"], properties["Timeout"]) == (512, 10)
+    assert (properties["MemorySize"], properties["Timeout"]) == (1024, 10)
     assert properties["LoggingConfig"] == {"LogFormat": "JSON", "LogGroup": {"Ref": "AuthenticationLambdaLogGroup19222ECD"}}
 
 
-def test_authorizer_function_runs_the_artifact_on_python_314_arm64_within_five_seconds(dev: Template) -> None:
+def test_authorizer_function_runs_the_artifact_on_python_314_arm64_within_the_api_gateway_limit(dev: Template) -> None:
     properties = _function(dev, "session", "authorization")["Properties"]
 
     assert (properties["Handler"], properties["Runtime"], properties["Architectures"]) == (
@@ -181,7 +181,7 @@ def test_authorizer_function_runs_the_artifact_on_python_314_arm64_within_five_s
         "python3.14",
         ["arm64"],
     )
-    assert (properties["MemorySize"], properties["Timeout"]) == (512, 5)
+    assert (properties["MemorySize"], properties["Timeout"]) == (1024, 10)
     assert properties["LoggingConfig"] == {"LogFormat": "JSON", "LogGroup": {"Ref": "AuthorizationLambdaLogGroupA5EAC65C"}}
 
 
