@@ -12,12 +12,34 @@ source_modules =
     bff_subscriptions.domain
 forbidden_modules =
     bff_subscriptions.adapter
+    bff_subscriptions.common.util.adapter
     bff_subscriptions.config
     bff_subscriptions.lambdas
     boto3
     botocore
     httpx
+    jwt
     aws_lambda_powertools
+
+[importlinter:contract:domain-service]
+name = Domain services are pure
+type = forbidden
+source_modules =
+    bff_subscriptions.domain.service
+forbidden_modules =
+    bff_subscriptions.domain.port
+    bff_subscriptions.domain.usecase
+
+[importlinter:contract:common]
+name = Common utilities depend on nothing of ours
+type = forbidden
+source_modules =
+    bff_subscriptions.common
+forbidden_modules =
+    bff_subscriptions.adapter
+    bff_subscriptions.config
+    bff_subscriptions.domain
+    bff_subscriptions.lambdas
 
 [importlinter:contract:inbound]
 name = Inbound side sees only inbound ports
@@ -40,6 +62,7 @@ source_modules =
     bff_subscriptions.domain.port.outbound
 forbidden_modules =
     bff_subscriptions.adapter.inbound
+    bff_subscriptions.common.util.adapter.cookie
     bff_subscriptions.domain.port.inbound
     bff_subscriptions.domain.usecase
 

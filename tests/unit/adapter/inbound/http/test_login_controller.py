@@ -1,34 +1,26 @@
-import json
-from pathlib import Path
-from typing import Any
-
 import pytest
 
 from bff_subscriptions.adapter.inbound.http.login_controller import handle
-from bff_subscriptions.domain.port.inbound.login_port import LoginInputValue
-from tests.support.stubs import LoginPortStub
+from bff_subscriptions.domain.port.inbound.start_login_port import StartLoginInputValue
+from tests.support.events import load_event
+from tests.support.stubs import StartLoginPortStub
 
 pytestmark = pytest.mark.unit
 
-_EVENTS = Path(__file__).resolve().parents[3] / "events"
+
+def test_login_passes_return_to_to_the_port() -> None:
+    port = StartLoginPortStub()
+
+    handle(load_event("unit", "login"), port)
+
+    assert port.received == [StartLoginInputValue(return_to="/invite/abc")]
 
 
-def _load_event(name: str) -> dict[str, Any]:
-    event: dict[str, Any] = json.loads((_EVENTS / name).read_text())
-    return event
+def test_login_redirects_to_cognito_with_a_ten_minute_login_cookie() -> None:
+    response = handle(load_event("unit", "login"), StartLoginPortStub())
 
-
-def test_handle_passes_the_credentials_to_the_port() -> None:
-    port = LoginPortStub()
-
-    handle(_load_event("http_api_v2_login.json"), port)
-
-    assert port.received == [LoginInputValue(username="ana", password="s3cr3t")]
-
-
-def test_handle_answers_200_with_the_username_the_port_returns() -> None:
-    response = handle(_load_event("http_api_v2_login.json"), LoginPortStub())
-
-    assert response["statusCode"] == 200
-    assert response["headers"] == {"Content-Type": "application/json"}
-    assert json.loads(response["body"]) == {"username": "ana.avila"}
+    assert response == {
+        "statusCode": 302,
+        "headers": {"Location": "https://auth.test/oauth2/authorize?state=s", "Cache-Control": "private, no-store"},
+        "cookies": ["__Host-avl-login=encrypted-login-state; Max-Age=600; Path=/; Secure; HttpOnly; SameSite=Lax"],
+    }

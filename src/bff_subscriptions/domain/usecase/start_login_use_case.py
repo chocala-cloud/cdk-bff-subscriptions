@@ -1,0 +1,53 @@
+import base64
+import hashlib
+import secrets
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+
+from bff_subscriptions.common.util.usecase.clock import get_utc_now
+from bff_subscriptions.domain.model.login_state import LoginState
+from bff_subscriptions.domain.port.inbound.start_login_port import StartLoginInputValue, StartLoginOutputValue, StartLoginPort
+from bff_subscriptions.domain.port.outbound.authorization_server import AuthorizationServer
+from bff_subscriptions.domain.port.outbound.encryption_client import EncryptionClient
+
+_DEFAULT_RETURN_TO = "/"
+
+
+@dataclass(frozen=True, slots=True)
+class StartLoginUseCase(StartLoginPort):
+    encryption_client: EncryptionClient
+    authorization_server: AuthorizationServer
+    clock: Callable[[], datetime] = get_utc_now
+
+    def handle(self, start_login_input_value: StartLoginInputValue) -> StartLoginOutputValue:
+        login_state = LoginState(
+            state=secrets.token_urlsafe(32),
+            code_verifier=secrets.token_urlsafe(64),
+            return_to=_to_safe_return_to(start_login_input_value.return_to),
+            issued_at=self.clock(),
+        )
+        code_challenge = _build_code_challenge(login_state.code_verifier)
+
+        authorization_url = self.authorization_server.build_authorization_url(login_state.state, code_challenge)
+        encrypted_login_state = self.encryption_client.encrypt_login_state(login_state)
+
+        return StartLoginOutputValue(authorization_url=authorization_url, encrypted_login_state=encrypted_login_state)
+
+
+def _build_code_challenge(code_verifier: str) -> str:
+    digest = hashlib.sha256(code_verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+def _to_safe_return_to(return_to: str | None) -> str:
+    if return_to is None or not _is_same_origin_path(return_to):
+        return _DEFAULT_RETURN_TO
+    return return_to
+
+
+def _is_same_origin_path(path: str) -> bool:
+    if not path.startswith("/") or path.startswith("//"):
+        return False
+    # Browsers drop tabs and newlines from URLs: "/\t/evil.com" would become "//evil.com"
+    return "\\" not in path and all(character >= " " for character in path)

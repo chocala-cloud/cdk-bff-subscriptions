@@ -17,7 +17,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 _PACKAGE = _ROOT / "dist" / "package"
 _ZIP = _ROOT / "dist" / "bff_subscriptions.zip"
 _SOURCE = _ROOT / "src" / "bff_subscriptions"
-_EVENT = Path(__file__).resolve().parent / "events" / "http_api_v2_login.json"
+_EVENT = Path(__file__).resolve().parent / "events" / "http_api_v2_auth_login.json"
 _LAMBDA_IMAGE = "public.ecr.aws/lambda/python:3.14"
 
 
@@ -81,7 +81,8 @@ def lambda_runtime(package: Path) -> Iterator[str]:
             "--platform=linux/arm64",
             f"--publish=127.0.0.1:{port}:8080",
             f"--volume={package}:/var/task:ro",
-            "--env=ENV_SLUG=development",
+            # Only the region: without SESSION_KEY_ARN the login stops while wiring, before any AWS call
+            "--env=AWS_DEFAULT_REGION=eu-west-1",
             _LAMBDA_IMAGE,
             "bff_subscriptions.lambdas.login_function.handler",
         ],
@@ -124,10 +125,14 @@ def test_unzipped_artifact_fits_the_lambda_limit(package: Path) -> None:
     assert unzipped < 250 * 1024 * 1024
 
 
-def test_login_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None:
+def test_artifact_ships_pyjwt_with_its_crypto_backend(package: Path) -> None:
+    assert (package / "jwt").is_dir()
+    assert (package / "cryptography").is_dir()
+
+
+def test_login_runs_inside_the_lambda_runtime(lambda_runtime: str) -> None:
     event = json.loads(_EVENT.read_text())
 
     response = _invoke(lambda_runtime, event)
 
-    assert response["statusCode"] == 200
-    assert json.loads(response["body"]) == {"username": "ana"}
+    assert (response["errorType"], response["errorMessage"]) == ("MissingConfigError", "environment variable SESSION_KEY_ARN is not set")

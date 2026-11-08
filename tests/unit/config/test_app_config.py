@@ -1,16 +1,14 @@
 import pytest
 
-from bff_subscriptions.config.app_config import AppConfig, MissingConfigError
+from bff_subscriptions.config.app_config import MissingConfigError, read_env
 
 pytestmark = pytest.mark.unit
 
 
-def test_load_reads_the_environment_slug() -> None:
-    assert AppConfig.load({"ENV_SLUG": "development"}) == AppConfig(env_slug="development")
+def test_read_env_returns_the_variable() -> None:
+    assert read_env("SESSIONS_TABLE_NAME", env={"SESSIONS_TABLE_NAME": "sessions"}) == "sessions"
 
 
-def test_load_without_env_slug_fails() -> None:
-    with pytest.raises(MissingConfigError, match="environment variable ENV_SLUG is not set") as error:
-        AppConfig.load({})
-
-    assert isinstance(error.value.__cause__, KeyError)
+def test_missing_variable_names_itself() -> None:
+    with pytest.raises(MissingConfigError, match=r"^environment variable SESSIONS_TABLE_NAME is not set$"):
+        read_env("SESSIONS_TABLE_NAME", env={})

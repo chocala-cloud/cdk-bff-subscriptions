@@ -1,29 +1,17 @@
-import json
-from dataclasses import dataclass
 from typing import Any
 
-from aws_lambda_powertools.utilities.parser import parse
-from aws_lambda_powertools.utilities.parser.models import APIGatewayProxyEventV2Model
-from pydantic import Json
+from aws_lambda_powertools.utilities.data_classes import APIGatewayProxyEventV2
 
-from bff_subscriptions.domain.port.inbound.login_port import LoginInputValue, LoginPort
+from bff_subscriptions.common.util.adapter.cookie import LOGIN_COOKIE, build_cookie
+from bff_subscriptions.domain.model.session_policy import LOGIN_STATE_LIFETIME
+from bff_subscriptions.domain.port.inbound.start_login_port import StartLoginInputValue, StartLoginPort
 
-
-class LoginEvent(APIGatewayProxyEventV2Model):
-    body: Json[LoginBody]  # type: ignore[assignment]  # Powertools types body as str | BaseModel; Json narrows it
+_NO_STORE = {"Cache-Control": "private, no-store"}
 
 
-@dataclass
-class LoginBody:
-    username: str
-    password: str
+def handle(event: dict[str, Any], port: StartLoginPort) -> dict[str, Any]:
+    request = APIGatewayProxyEventV2(event)
 
-
-def handle(event: dict[str, Any], port: LoginPort) -> dict[str, Any]:
-    request = parse(event=event, model=LoginEvent)
-
-    user = port.handle(LoginInputValue(request.body.username, request.body.password))
-    response_body = {
-        "username": user.username,
-    }
-    return {"statusCode": 200, "headers": {"Content-Type": "application/json"}, "body": json.dumps(response_body)}
+    started_login = port.handle(StartLoginInputValue(return_to=request.get_query_string_value("returnTo")))
+    login_cookie = build_cookie(name=LOGIN_COOKIE, value=started_login.encrypted_login_state, max_age=int(LOGIN_STATE_LIFETIME.total_seconds()))
+    return {"statusCode": 302, "headers": {"Location": started_login.authorization_url, **_NO_STORE}, "cookies": [login_cookie]}
