@@ -7,15 +7,15 @@ import pytest
 from bff_subscriptions.domain.model.login_state import LoginState
 from bff_subscriptions.domain.port.inbound.start_login_port import StartLoginInputValue
 from bff_subscriptions.domain.usecase.start_login_use_case import StartLoginUseCase
-from tests.support.stubs import NOW, AuthorizationServerStub, EncryptionClientStub
+from tests.support.stubs import NOW, AuthorizationServerClientStub, EncryptionClientStub
 
 pytestmark = pytest.mark.unit
 
 
 def _start(return_to: str | None) -> tuple[LoginState, dict[str, list[str]]]:
-    started = StartLoginUseCase(encryption_client=EncryptionClientStub(), authorization_server=AuthorizationServerStub(), clock=lambda: NOW).handle(
-        StartLoginInputValue(return_to=return_to)
-    )
+    started = StartLoginUseCase(
+        encryption_client=EncryptionClientStub(), authorization_server_client=AuthorizationServerClientStub(), clock=lambda: NOW
+    ).handle(StartLoginInputValue(return_to=return_to))
     login_state = EncryptionClientStub().decrypt_login_state(started.encrypted_login_state)
     return login_state, parse_qs(urlsplit(started.authorization_url).query)
 

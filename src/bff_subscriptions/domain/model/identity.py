@@ -10,4 +10,4 @@ class Identity:
 @dataclass(frozen=True, slots=True)
 class IdTokenClaims:
     subject: str
-    username: str | None
+    username: str

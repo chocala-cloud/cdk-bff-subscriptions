@@ -17,8 +17,22 @@ _ROOT = Path(__file__).resolve().parents[2]
 _PACKAGE = _ROOT / "dist" / "package"
 _ZIP = _ROOT / "dist" / "bff_subscriptions.zip"
 _SOURCE = _ROOT / "src" / "bff_subscriptions"
-_EVENT = Path(__file__).resolve().parent / "events" / "http_api_v2_auth_login.json"
+_EVENT = Path(__file__).resolve().parent / "events" / "http_api_v2_auth_callback_without_code.json"
 _LAMBDA_IMAGE = "public.ecr.aws/lambda/python:3.14"
+# Building the callback's port needs every variable, but no AWS call happens before the 400
+_CALLBACK_ENVIRONMENT = {
+    "AWS_DEFAULT_REGION": "eu-west-1",
+    "SESSIONS_TABLE_NAME": "sessions",
+    "SESSION_KEY_ARN": "arn:aws:kms:eu-west-1:111111111111:key/00000000-0000-0000-0000-000000000000",
+    "COGNITO_DOMAIN": "auth.test",
+    "COGNITO_ISSUER_URL": "https://cognito-idp.eu-west-1.amazonaws.com/eu-west-1_test",
+    "COGNITO_USER_POOL_ID": "eu-west-1_test",
+    "COGNITO_CLIENT_ID": "client-1",
+    "COGNITO_CLIENT_SECRET_ARN": "arn:aws:secretsmanager:eu-west-1:111111111111:secret:client-secret",
+    "COGNITO_REDIRECT_URI": "https://app.test/api/auth/callback",
+    "IDENTITIES_TABLE_ARN": "arn:aws:dynamodb:eu-west-1:111111111111:table/identities",
+    "CREATE_IDENTITY_FUNCTION_ARN": "arn:aws:lambda:eu-west-1:111111111111:function:create-identity",
+}
 
 
 def _skip_or_fail(reason: str) -> NoReturn:
@@ -81,10 +95,9 @@ def lambda_runtime(package: Path) -> Iterator[str]:
             "--platform=linux/arm64",
             f"--publish=127.0.0.1:{port}:8080",
             f"--volume={package}:/var/task:ro",
-            # Only the region: without SESSION_KEY_ARN the login stops while wiring, before any AWS call
-            "--env=AWS_DEFAULT_REGION=eu-west-1",
+            *[f"--env={name}={value}" for name, value in _CALLBACK_ENVIRONMENT.items()],
             _LAMBDA_IMAGE,
-            "bff_subscriptions.lambdas.login_function.handler",
+            "bff_subscriptions.lambdas.callback_function.handler",
         ],
         capture_output=True,
         text=True,
@@ -130,9 +143,10 @@ def test_artifact_ships_pyjwt_with_its_crypto_backend(package: Path) -> None:
     assert (package / "cryptography").is_dir()
 
 
-def test_login_runs_inside_the_lambda_runtime(lambda_runtime: str) -> None:
+def test_callback_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None:
     event = json.loads(_EVENT.read_text())
 
     response = _invoke(lambda_runtime, event)
 
-    assert (response["errorType"], response["errorMessage"]) == ("MissingConfigError", "environment variable SESSION_KEY_ARN is not set")
+    assert response["statusCode"] == 401
+    assert response["cookies"] == ["__Host-avl-login=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax"]

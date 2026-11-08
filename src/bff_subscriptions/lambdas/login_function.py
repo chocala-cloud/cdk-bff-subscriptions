@@ -15,14 +15,14 @@ logger = Logger()
 def _build_port() -> StartLoginPort:
     import boto3
 
-    from bff_subscriptions.adapter.outbound.cognito.cognito_authorization_server import CognitoAuthorizationServer
+    from bff_subscriptions.adapter.outbound.cognito.cognito_authorization_server_client import CognitoAuthorizationServerClient
     from bff_subscriptions.adapter.outbound.kms.kms_encryption_client import KmsEncryptionClient
     from bff_subscriptions.config.app_config import read_env
     from bff_subscriptions.domain.usecase.start_login_use_case import StartLoginUseCase
 
     return StartLoginUseCase(
         encryption_client=KmsEncryptionClient(kms=boto3.client("kms"), key_arn=read_env("SESSION_KEY_ARN")),
-        authorization_server=CognitoAuthorizationServer(
+        authorization_server_client=CognitoAuthorizationServerClient(
             domain=read_env("COGNITO_DOMAIN"),
             client_id=read_env("COGNITO_CLIENT_ID"),
             redirect_uri=read_env("COGNITO_REDIRECT_URI"),

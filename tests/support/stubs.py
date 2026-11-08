@@ -1,37 +1,46 @@
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
 from aws_lambda_powertools.utilities.typing import LambdaContext
 
-from bff_subscriptions.domain.model.errors import InternalServerError
+from bff_subscriptions.domain.model.errors import InternalServerError, LoginRejectedError
+from bff_subscriptions.domain.model.identity import Identity, IdTokenClaims
 from bff_subscriptions.domain.model.login_state import LoginState
 from bff_subscriptions.domain.model.session import Session
+from bff_subscriptions.domain.model.token import TokenSet
+from bff_subscriptions.domain.port.inbound.complete_login_port import CompleteLoginInputValue, CompleteLoginOutputValue, CompleteLoginPort
 from bff_subscriptions.domain.port.inbound.start_login_port import StartLoginInputValue, StartLoginOutputValue, StartLoginPort
-from bff_subscriptions.domain.port.outbound.authorization_server import AuthorizationServer
+from bff_subscriptions.domain.port.outbound.authorization_server_client import AuthorizationServerClient
 from bff_subscriptions.domain.port.outbound.encryption_client import EncryptionClient
+from bff_subscriptions.domain.port.outbound.identity_client import IdentityClient
+from bff_subscriptions.domain.port.outbound.session_repository import SessionRepository
 
 NOW = datetime(2026, 10, 28, 9, 0, tzinfo=UTC)
 
 
 def create_session(
     *,
-    session_id_hash: str = "hash-1",
+    session_id: str | None = "session-1",
     identity_id: str = "identity-ana",
     person_id: str | None = "person-ana",
     encrypted_refresh_token: str = "encrypted",  # noqa: S107  # a placeholder ciphertext, not a secret
 ) -> Session:
     return Session(
-        session_id_hash=session_id_hash,
+        session_id=session_id,
         identity_id=identity_id,
         person_id=person_id,
         encrypted_refresh_token=encrypted_refresh_token,
-        created_at=NOW,
-        updated_at=NOW,
+        revalidated_at=NOW,
         last_seen_at=NOW,
         expires_at=NOW + timedelta(days=30),
+        created_at=NOW,
+        updated_at=NOW,
     )
+
+
+SESSION = create_session()
 
 
 class EncryptionClientStub(EncryptionClient):
@@ -57,12 +66,69 @@ def _decrypt(encrypted: str, purpose: str) -> str:
     return payload
 
 
-class AuthorizationServerStub(AuthorizationServer):
+@dataclass
+class SessionRepositoryStub(SessionRepository):
+    sessions: dict[str, Session] = field(default_factory=dict)
+
+    created: int = 0
+
+    def create(self, session: Session) -> str:
+        self.created += 1
+        session_id = f"new-session-{self.created}"
+        self.sessions[session_id] = replace(session, session_id=session_id)
+        return session_id
+
+    def find(self, session_id: str) -> Session | None:
+        return self.sessions.get(session_id)
+
+    def delete(self, session_id: str) -> None:
+        self.sessions.pop(session_id, None)
+
+
+@dataclass
+class AuthorizationServerClientStub(AuthorizationServerClient):
+    tokens: TokenSet = field(default_factory=lambda: TokenSet(id_token="id-token", refresh_token="refresh-token"))
+    claims: IdTokenClaims = field(default_factory=lambda: IdTokenClaims(subject="sub-ana", username="ana"))
+    rejects: bool = False
+    exchanged: list[tuple[str, str]] = field(default_factory=list)
+    refreshed: list[str] = field(default_factory=list)
+
     def build_authorization_url(self, state: str, code_challenge: str) -> str:
         return f"https://auth.test/oauth2/authorize?state={state}&code_challenge={code_challenge}"
 
     def build_logout_url(self) -> str:
         return "https://auth.test/logout"
+
+    def exchange_code(self, code: str, code_verifier: str) -> TokenSet:
+        self.exchanged.append((code, code_verifier))
+        if self.rejects:
+            raise InternalServerError(code)
+        return self.tokens
+
+    def refresh(self, refresh_token: str) -> TokenSet:
+        self.refreshed.append(refresh_token)
+        if self.rejects:
+            raise InternalServerError(refresh_token)
+        return self.tokens
+
+    def get_token_claims(self, id_token: str) -> IdTokenClaims:
+        return self.claims
+
+
+@dataclass
+class IdentityClientStub(IdentityClient):
+    by_subject: dict[str, Identity] = field(default_factory=dict)
+    created: list[IdTokenClaims] = field(default_factory=list)
+
+    def find_by_subject(self, subject: str) -> Identity | None:
+        return self.by_subject.get(subject)
+
+    def find_by_identity_id(self, identity_id: str) -> Identity | None:
+        return next((identity for identity in self.by_subject.values() if identity.identity_id == identity_id), None)
+
+    def create(self, claims: IdTokenClaims) -> Identity:
+        self.created.append(claims)
+        return Identity(identity_id="identity-new", person_id=None)
 
 
 @dataclass
@@ -72,6 +138,18 @@ class StartLoginPortStub(StartLoginPort):
     def handle(self, start_login_input_value: StartLoginInputValue) -> StartLoginOutputValue:
         self.received.append(start_login_input_value)
         return StartLoginOutputValue(authorization_url="https://auth.test/oauth2/authorize?state=s", encrypted_login_state="encrypted-login-state")
+
+
+@dataclass
+class CompleteLoginPortStub(CompleteLoginPort):
+    rejects: bool = False
+    received: list[CompleteLoginInputValue] = field(default_factory=list)
+
+    def handle(self, complete_login_input_value: CompleteLoginInputValue) -> CompleteLoginOutputValue:
+        self.received.append(complete_login_input_value)
+        if self.rejects:
+            raise LoginRejectedError("rejected")
+        return CompleteLoginOutputValue(session_id="session-1", max_age=2592000, return_to="/invite/abc")
 
 
 @dataclass(frozen=True)

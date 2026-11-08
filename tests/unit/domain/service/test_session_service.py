@@ -9,16 +9,6 @@ from tests.support.stubs import NOW, create_session
 pytestmark = pytest.mark.unit
 
 
-def test_session_ids_carry_256_random_bits() -> None:
-    first, second = SessionService().create_id(), SessionService().create_id()
-
-    assert (len(first), first != second) == (43, True)
-
-
-def test_session_id_is_stored_as_its_sha256() -> None:
-    assert SessionService().hash_id("session-1") == "84097828fc31a8c8d29210df48901a85de7fd013f686b17be77d1be29cb7a98b"
-
-
 @pytest.mark.parametrize(
     ("elapsed", "valid"),
     [(timedelta(days=7) - timedelta(milliseconds=1), True), (timedelta(days=7), False)],
