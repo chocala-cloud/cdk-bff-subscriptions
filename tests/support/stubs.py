@@ -12,6 +12,7 @@ from bff_subscriptions.domain.model.session import Session
 from bff_subscriptions.domain.model.token import TokenSet
 from bff_subscriptions.domain.port.inbound.complete_login_port import CompleteLoginInputValue, CompleteLoginOutputValue, CompleteLoginPort
 from bff_subscriptions.domain.port.inbound.get_session_port import GetSessionInputValue, GetSessionPort
+from bff_subscriptions.domain.port.inbound.logout_port import LogoutInputValue, LogoutPort
 from bff_subscriptions.domain.port.inbound.refresh_session_port import RefreshSessionInputValue, RefreshSessionOutputValue, RefreshSessionPort
 from bff_subscriptions.domain.port.inbound.start_login_port import StartLoginInputValue, StartLoginOutputValue, StartLoginPort
 from bff_subscriptions.domain.port.outbound.authorization_server_client import AuthorizationServerClient
@@ -176,6 +177,15 @@ class RefreshSessionPortStub(RefreshSessionPort):
         if self.missing:
             raise SessionNotFoundError
         return RefreshSessionOutputValue(session_id="session-2", max_age=2588400, session=SESSION)
+
+
+@dataclass
+class LogoutPortStub(LogoutPort):
+    received: list[LogoutInputValue] = field(default_factory=list)
+
+    def handle(self, logout_input_value: LogoutInputValue) -> str:
+        self.received.append(logout_input_value)
+        return "https://auth.test/logout?client_id=client-1"
 
 
 @dataclass(frozen=True)

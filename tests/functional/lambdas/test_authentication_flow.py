@@ -19,7 +19,7 @@ from mypy_boto3_dynamodb.service_resource import Table
 from pytest_httpserver import HTTPServer
 
 from bff_subscriptions.config.app_config import MissingConfigError
-from bff_subscriptions.lambdas import callback_function, login_function, refresh_function, session_function
+from bff_subscriptions.lambdas import callback_function, login_function, logout_function, refresh_function, session_function
 from tests.support.events import load_event
 from tests.support.stubs import create_lambda_context
 
@@ -28,7 +28,7 @@ pytestmark = pytest.mark.functional
 _CLIENT_ID = "client-1"
 _USER_POOL_ID = "eu-west-1_test"
 _KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-_FUNCTIONS = (login_function, callback_function, session_function, refresh_function)
+_FUNCTIONS = (login_function, callback_function, session_function, refresh_function, logout_function)
 
 
 @dataclass
@@ -135,7 +135,7 @@ def _cookie(set_cookie: str) -> str:
     return set_cookie.split(";", 1)[0]
 
 
-def test_a_person_logs_in_reads_the_session_and_refreshes_it(platform: Platform) -> None:
+def test_a_person_logs_in_reads_the_session_refreshes_and_logs_out(platform: Platform) -> None:
     context = create_lambda_context()
 
     login = login_function.handler(_event("login"), context)
@@ -164,6 +164,11 @@ def test_a_person_logs_in_reads_the_session_and_refreshes_it(platform: Platform)
     assert rotated_session_cookie != first_session_cookie
     assert session_function.handler(_event("session", cookies=[first_session_cookie]), context)["statusCode"] == 401
     assert session_function.handler(_event("session", cookies=[rotated_session_cookie]), context)["statusCode"] == 200
+
+    logout = logout_function.handler(_event("logout", cookies=[rotated_session_cookie]), context)
+    assert logout["statusCode"] == 302
+    assert logout["headers"]["Location"] == "https://auth.test/logout?client_id=client-1&logout_uri=https%3A%2F%2Flanding.test"
+    assert session_function.handler(_event("session", cookies=[rotated_session_cookie]), context)["statusCode"] == 401
 
 
 def test_login_without_its_session_key_fails_while_wiring(platform: Platform, monkeypatch: pytest.MonkeyPatch) -> None:
