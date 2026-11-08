@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Format, types, architecture, tests, synth
+    # The Lambda artifact and its runtime image are arm64: an arm runner runs them without emulation
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    env:
+      PACKAGING_REQUIRE: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --all-groups --locked
+      - run: uv run pre-commit run --all-files --show-diff-on-failure
+      - run: make typecheck
+      - run: make lint-arch
+      - run: make conventions
+      - run: make coverage
+      - run: make synth
+      - run: make test-func
+      - run: make test-pkg
