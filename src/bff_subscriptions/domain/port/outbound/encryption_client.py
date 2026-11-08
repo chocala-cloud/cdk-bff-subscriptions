@@ -3,10 +3,6 @@ from typing import Protocol
 from bff_subscriptions.domain.model.login_state import LoginState
 
 
-class DecryptionError(Exception):
-    pass
-
-
 class EncryptionClient(Protocol):
     def encrypt_login_state(self, login_state: LoginState) -> str: ...
 

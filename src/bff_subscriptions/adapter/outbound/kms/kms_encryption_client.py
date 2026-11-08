@@ -4,8 +4,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from bff_subscriptions.common.util.adapter.timestamps import parse_timestamp, to_timestamp
+from bff_subscriptions.domain.model.errors import InternalServerError
 from bff_subscriptions.domain.model.login_state import LoginState
-from bff_subscriptions.domain.port.outbound.encryption_client import DecryptionError, EncryptionClient
+from bff_subscriptions.domain.port.outbound.encryption_client import EncryptionClient
 
 if TYPE_CHECKING:
     from mypy_boto3_kms.client import KMSClient
@@ -52,5 +53,5 @@ class KmsEncryptionClient(EncryptionClient):
             ciphertext = base64.urlsafe_b64decode(encrypted + "=" * (-len(encrypted) % 4))
             response = self.kms.decrypt(KeyId=self.key_arn, CiphertextBlob=ciphertext, EncryptionContext={"purpose": purpose})
         except (ValueError, self.kms.exceptions.InvalidCiphertextException) as error:
-            raise DecryptionError("encrypted value cannot be decrypted") from error
+            raise InternalServerError("encrypted value cannot be decrypted") from error
         return response["Plaintext"]

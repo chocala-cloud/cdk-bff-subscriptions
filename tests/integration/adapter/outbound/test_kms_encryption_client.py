@@ -5,8 +5,8 @@ import pytest
 from moto import mock_aws
 
 from bff_subscriptions.adapter.outbound.kms.kms_encryption_client import KmsEncryptionClient
+from bff_subscriptions.domain.model.errors import InternalServerError
 from bff_subscriptions.domain.model.login_state import LoginState
-from bff_subscriptions.domain.port.outbound.encryption_client import DecryptionError
 from tests.support.stubs import NOW
 
 pytestmark = pytest.mark.integration
@@ -39,10 +39,10 @@ def test_encrypted_value_is_cookie_safe(encryption_client: KmsEncryptionClient) 
 def test_login_ciphertext_does_not_decrypt_as_a_refresh_token(encryption_client: KmsEncryptionClient) -> None:
     encrypted = encryption_client.encrypt_login_state(_LOGIN_STATE)
 
-    with pytest.raises(DecryptionError, match=r"^encrypted value cannot be decrypted$"):
+    with pytest.raises(InternalServerError, match=r"^encrypted value cannot be decrypted$"):
         encryption_client.decrypt_refresh_token(encrypted)
 
 
 def test_tampered_value_does_not_decrypt(encryption_client: KmsEncryptionClient) -> None:
-    with pytest.raises(DecryptionError, match=r"^encrypted value cannot be decrypted$"):
+    with pytest.raises(InternalServerError, match=r"^encrypted value cannot be decrypted$"):
         encryption_client.decrypt_login_state("bm90LWEtY2lwaGVydGV4dA")

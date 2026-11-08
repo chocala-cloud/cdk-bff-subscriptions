@@ -4,3 +4,7 @@ class LoginRejectedError(Exception):
 
 class SessionNotFoundError(Exception):
     pass
+
+
+class InternalServerError(Exception):
+    pass

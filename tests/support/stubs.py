@@ -5,11 +5,12 @@ from typing import cast
 
 from aws_lambda_powertools.utilities.typing import LambdaContext
 
+from bff_subscriptions.domain.model.errors import InternalServerError
 from bff_subscriptions.domain.model.login_state import LoginState
 from bff_subscriptions.domain.model.session import Session
 from bff_subscriptions.domain.port.inbound.start_login_port import StartLoginInputValue, StartLoginOutputValue, StartLoginPort
 from bff_subscriptions.domain.port.outbound.authorization_server import AuthorizationServer
-from bff_subscriptions.domain.port.outbound.encryption_client import DecryptionError, EncryptionClient
+from bff_subscriptions.domain.port.outbound.encryption_client import EncryptionClient
 
 NOW = datetime(2026, 10, 28, 9, 0, tzinfo=UTC)
 
@@ -52,7 +53,7 @@ class EncryptionClientStub(EncryptionClient):
 def _decrypt(encrypted: str, purpose: str) -> str:
     encrypted_purpose, _, payload = encrypted.partition(":")
     if encrypted_purpose != purpose:
-        raise DecryptionError(encrypted)
+        raise InternalServerError(encrypted)
     return payload
 
 
