@@ -1,0 +1,45 @@
+name: Deploy PROD
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: CDK deploy (prod)
+    # Only tags; the production environment also restricts deployments to v*.*.* tags
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PACKAGING_REQUIRE: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --all-groups --locked
+      - run: make package
+      - run: uv run pytest
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-west-1
+      - run: npx --yes aws-cdk@2 diff 'BffSubscriptions*-production'
+      # The human gate is the production environment's required reviewers, before this job starts
+      - run: npx --yes aws-cdk@2 deploy 'BffSubscriptions*-production' --require-approval never
