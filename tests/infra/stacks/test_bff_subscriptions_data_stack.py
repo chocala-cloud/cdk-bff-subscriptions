@@ -1,3 +1,4 @@
+import re
 from typing import Any
 
 import pytest
@@ -38,6 +39,17 @@ def _ssm_parameter(template: Template, path: str) -> str:
     names: list[str] = [name for name, parameter in template.to_json()["Parameters"].items() if parameter["Default"] == path]
     assert len(names) == 1, f"the stack does not read {path} exactly once"
     return names[0]
+
+
+def _collect_colors(node: Any) -> list[str]:
+    if not isinstance(node, dict):
+        return []
+    colors: list[str] = []
+    for key, value in node.items():
+        if key.lower().endswith("color"):
+            colors.append(value)
+        colors.extend(_collect_colors(value))
+    return colors
 
 
 @pytest.fixture
@@ -148,6 +160,57 @@ def test_web_client_returns_to_the_app_callback_and_logs_out_to_the_landing(dev:
     )
 
 
+def test_web_client_has_one_managed_login_style(dev: Template) -> None:
+    dev.resource_count_is("AWS::Cognito::ManagedLoginBranding", 1)
+
+
+def test_managed_login_style_belongs_to_the_web_client(dev: Template) -> None:
+    user_pool_id = _ssm_parameter(dev, "/avila-labs/development/cdk-platform-infra/cognito/user-pool-id")
+
+    dev.has_resource_properties(
+        "AWS::Cognito::ManagedLoginBranding",
+        {"UserPoolId": {"Ref": user_pool_id}, "ClientId": {"Ref": "BffSubscriptionsUserPoolClientE0AE49AD"}},
+    )
+
+
+def test_managed_login_uses_the_landing_palette(dev: Template) -> None:
+    # has_resource_properties matches nested objects partially, so the rest of Settings is ignored
+    dev.has_resource_properties(
+        "AWS::Cognito::ManagedLoginBranding",
+        {
+            "Settings": {
+                "components": {
+                    "pageBackground": {"lightMode": {"color": "fffbe6ff"}},
+                    "primaryButton": {"lightMode": {"defaults": {"backgroundColor": "2e5fa8ff", "textColor": "ffffffff"}}},
+                    "pageText": {"lightMode": {"headingColor": "0e1c32ff"}},
+                },
+                "componentClasses": {"link": {"lightMode": {"defaults": {"textColor": "264e8aff"}}}},
+            }
+        },
+    )
+
+
+def test_managed_login_is_light_only(dev: Template) -> None:
+    dev.has_resource_properties("AWS::Cognito::ManagedLoginBranding", {"Settings": {"categories": {"global": {"colorSchemeMode": "LIGHT"}}}})
+
+
+def test_managed_login_form_shows_no_logo(dev: Template) -> None:
+    dev.has_resource_properties("AWS::Cognito::ManagedLoginBranding", {"Settings": {"components": {"form": {"logo": {"enabled": False}}}}})
+
+
+def test_managed_login_colors_are_rgba_hex(dev: Template) -> None:
+    styles = dev.find_resources("AWS::Cognito::ManagedLoginBranding")
+    assert styles, "no managed login style in the template: the color check would be vacuous"
+    colors: list[str] = []
+    for style in styles.values():
+        colors.extend(_collect_colors(style["Properties"]["Settings"]))
+    assert colors, "no colors in the managed login settings: the format check would be vacuous"
+
+    malformed = [color for color in colors if not re.fullmatch(r"[0-9a-f]{8}", color)]
+
+    assert malformed == []
+
+
 @pytest.mark.parametrize(
     ("env", "expected"),
     [
@@ -224,6 +287,7 @@ def test_logical_ids_never_change(dev: Template) -> None:
         "AWS679f53fac002430cb0da5b7982bd2287LogGroup449FB7C2",
         "AWS679f53fac002430cb0da5b7982bd2287ServiceRoleC1EA0FF2",
         "BffSubscriptionsCognitoClientSecret95646593",
+        "BffSubscriptionsManagedLoginBranding",
         "BffSubscriptionsUserPoolClientDescribeCognitoUserPoolClientB3DC277F",
         "BffSubscriptionsUserPoolClientDescribeCognitoUserPoolClientCustomResourcePolicy90E6A5A9",
         "BffSubscriptionsUserPoolClientE0AE49AD",

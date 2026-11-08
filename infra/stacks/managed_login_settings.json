@@ -1,0 +1,104 @@
+{
+  "categories": {
+    "global": {
+      "colorSchemeMode": "LIGHT"
+    }
+  },
+  "components": {
+    "pageBackground": {
+      "lightMode": {
+        "color": "fffbe6ff"
+      },
+      "image": {
+        "enabled": false
+      }
+    },
+    "form": {
+      "lightMode": {
+        "backgroundColor": "ffffffff",
+        "borderColor": "d9dcdeff"
+      },
+      "borderRadius": 8.0,
+      "logo": {
+        "enabled": false
+      }
+    },
+    "pageText": {
+      "lightMode": {
+        "headingColor": "0e1c32ff",
+        "bodyColor": "0e1c32ff",
+        "descriptionColor": "535658ff"
+      }
+    },
+    "primaryButton": {
+      "lightMode": {
+        "defaults": {
+          "backgroundColor": "2e5fa8ff",
+          "textColor": "ffffffff"
+        },
+        "hover": {
+          "backgroundColor": "264e8aff",
+          "textColor": "ffffffff"
+        },
+        "active": {
+          "backgroundColor": "1e3e6dff",
+          "textColor": "ffffffff"
+        }
+      }
+    },
+    "secondaryButton": {
+      "lightMode": {
+        "defaults": {
+          "backgroundColor": "ffffffff",
+          "borderColor": "d9dcdeff",
+          "textColor": "535658ff"
+        },
+        "hover": {
+          "backgroundColor": "eaebedff",
+          "borderColor": "d9dcdeff",
+          "textColor": "535658ff"
+        },
+        "active": {
+          "backgroundColor": "d9dcdeff",
+          "borderColor": "d9dcdeff",
+          "textColor": "535658ff"
+        }
+      }
+    }
+  },
+  "componentClasses": {
+    "buttons": {
+      "borderRadius": 4.0
+    },
+    "input": {
+      "borderRadius": 4.0,
+      "lightMode": {
+        "defaults": {
+          "backgroundColor": "ffffffff",
+          "borderColor": "7d8285ff"
+        },
+        "placeholderColor": "7d8285ff"
+      }
+    },
+    "inputLabel": {
+      "lightMode": {
+        "textColor": "0e1c32ff"
+      }
+    },
+    "link": {
+      "lightMode": {
+        "defaults": {
+          "textColor": "264e8aff"
+        },
+        "hover": {
+          "textColor": "1e3e6dff"
+        }
+      }
+    },
+    "focusState": {
+      "lightMode": {
+        "borderColor": "4a75b4ff"
+      }
+    }
+  }
+}

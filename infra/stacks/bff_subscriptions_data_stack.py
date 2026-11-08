@@ -1,8 +1,19 @@
+import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from aws_cdk import Duration, RemovalPolicy, Stack, Tags
-from aws_cdk.aws_cognito import AuthFlow, OAuthFlows, OAuthScope, OAuthSettings, UserPool, UserPoolClient, UserPoolClientIdentityProvider
+from aws_cdk.aws_cognito import (
+    AuthFlow,
+    CfnManagedLoginBranding,
+    OAuthFlows,
+    OAuthScope,
+    OAuthSettings,
+    UserPool,
+    UserPoolClient,
+    UserPoolClientIdentityProvider,
+)
 from aws_cdk.aws_dynamodb import Attribute, AttributeType, Billing, TableV2
 from aws_cdk.aws_kms import Key
 from aws_cdk.aws_secretsmanager import Secret
@@ -10,6 +21,8 @@ from aws_cdk.aws_ssm import StringParameter
 from constructs import Construct
 
 from infra.config.environment import EnvironmentConfig
+
+_MANAGED_LOGIN_SETTINGS = Path(__file__).with_name("managed_login_settings.json")
 
 
 @dataclass(frozen=True)
@@ -81,6 +94,13 @@ class BffSubscriptionsDataStack(Stack):
             refresh_token_validity=Duration.days(30),
             access_token_validity=Duration.hours(1),
             id_token_validity=Duration.hours(1),
+        )
+        CfnManagedLoginBranding(
+            self,
+            "BffSubscriptionsManagedLoginBranding",
+            user_pool_id=user_pool_id,
+            client_id=user_pool_client.user_pool_client_id,
+            settings=json.loads(_MANAGED_LOGIN_SETTINGS.read_text()),
         )
         client_secret = Secret(
             self,
