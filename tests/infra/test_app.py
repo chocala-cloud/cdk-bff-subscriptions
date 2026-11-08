@@ -1,3 +1,4 @@
+from fnmatch import fnmatch
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,8 @@ def test_app_creates_every_stack_for_every_environment(tmp_path: Path) -> None:
         ("BffSubscriptionsData-production", "792289066708", "eu-west-1", True),
         ("BffSubscriptionsStage-development", "068889454979", "eu-west-1", False),
         ("BffSubscriptionsStage-production", "792289066708", "eu-west-1", True),
+        ("GithubAccessBffSubscriptions-development", "068889454979", "eu-west-1", False),
+        ("GithubAccessBffSubscriptions-production", "792289066708", "eu-west-1", True),
     ]
 
     app.synth()
@@ -45,4 +48,18 @@ def test_stage_stack_is_deployed_after_every_routes_stack(tmp_path: Path, env_sl
     assert sorted(dependency.id for dependency in dependencies if not dependency.id.endswith(".assets")) == [
         f"BffSubscriptions-{env_slug}",
         f"BffSubscriptionsAuthRoutes-{env_slug}",
+    ]
+
+
+@pytest.mark.parametrize("env_slug", ["development", "production"])
+def test_deploy_selection_never_includes_the_access_stack(tmp_path: Path, env_slug: str) -> None:
+    names = [child.stack_name for child in build_app(code_path=tmp_path).node.children if isinstance(child, Stack)]
+
+    selected = sorted(name for name in names if fnmatch(name, f"BffSubscriptions*-{env_slug}"))
+
+    assert selected == [
+        f"BffSubscriptions-{env_slug}",
+        f"BffSubscriptionsAuthRoutes-{env_slug}",
+        f"BffSubscriptionsData-{env_slug}",
+        f"BffSubscriptionsStage-{env_slug}",
     ]

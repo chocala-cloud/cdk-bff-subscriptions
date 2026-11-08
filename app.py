@@ -7,6 +7,7 @@ from infra.stacks.bff_subscriptions_auth_routes_stack import BffSubscriptionsAut
 from infra.stacks.bff_subscriptions_data_stack import BffSubscriptionsDataStack
 from infra.stacks.bff_subscriptions_stack import BffSubscriptionsStack
 from infra.stacks.bff_subscriptions_stage_stack import BffSubscriptionsStageStack
+from infra.stacks.github_access_stack import GithubAccessStack
 
 LAMBDA_CODE = Path(__file__).resolve().parent / "dist" / "package"
 
@@ -54,6 +55,14 @@ def build_app(code_path: Path = LAMBDA_CODE) -> App:
             description=f"BFF Subscriptions Stage Stack ({config.env} - BFF Subscriptions)",
         )
         stage_stack.add_dependency(auth_routes_stack)
+        GithubAccessStack(
+            app,
+            f"GithubAccessBffSubscriptions-{config.env_slug}",
+            environment_config=config,
+            env=Environment(account=config.account, region=config.region),
+            termination_protection=config.termination_protection,
+            description=f"GitHub deploy role ({config.env} - BFF Subscriptions), deployed locally only",
+        )
 
     return app
 
