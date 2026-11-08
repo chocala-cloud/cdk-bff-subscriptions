@@ -3,7 +3,7 @@ DEV_PROFILE := avila-labs-dev
 PROD_PROFILE := avila-labs-prod
 COV_COLLECT := --cov --cov-report= --cov-fail-under=0
 
-.PHONY: install format check-format typecheck lint-arch conventions test test-unit test-int test-func test-pkg test-infra coverage mutation package synth check diff-dev deploy-dev diff-prod deploy-prod
+.PHONY: install format check-format typecheck lint-arch conventions test test-unit test-int test-func test-pkg test-infra coverage mutation package synth check diff-dev deploy-dev diff-prod deploy-prod diff-routes-dev deploy-routes-dev diff-routes-prod deploy-routes-prod
 
 install:
 	uv sync --all-groups && uv run pre-commit install
@@ -55,3 +55,16 @@ diff-prod:
 
 deploy-prod:
 	$(CDK) deploy 'BffSubscriptions*-production' --profile $(PROD_PROFILE)
+
+# ROUTES names one routes stack (Auth, Identity, Person...); --exclusively leaves the stacks it reads from alone
+diff-routes-dev:
+	$(CDK) diff 'BffSubscriptions$(ROUTES)Routes-development' --profile $(DEV_PROFILE)
+
+deploy-routes-dev:
+	$(CDK) deploy --exclusively 'BffSubscriptions$(ROUTES)Routes-development' --profile $(DEV_PROFILE)
+
+diff-routes-prod:
+	$(CDK) diff 'BffSubscriptions$(ROUTES)Routes-production' --profile $(PROD_PROFILE)
+
+deploy-routes-prod:
+	$(CDK) deploy --exclusively 'BffSubscriptions$(ROUTES)Routes-production' --profile $(PROD_PROFILE)

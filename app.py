@@ -3,6 +3,7 @@ from pathlib import Path
 from aws_cdk import App, Environment
 
 from infra.config.environments import environments
+from infra.stacks.bff_subscriptions_auth_routes_stack import BffSubscriptionsAuthRoutesStack
 from infra.stacks.bff_subscriptions_data_stack import BffSubscriptionsDataStack
 from infra.stacks.bff_subscriptions_stack import BffSubscriptionsStack
 
@@ -20,7 +21,7 @@ def build_app(code_path: Path = LAMBDA_CODE) -> App:
             termination_protection=config.termination_protection,
             description=f"BFF Subscriptions Data Stack ({config.env} - BFF Subscriptions)",
         )
-        BffSubscriptionsStack(
+        bff_stack = BffSubscriptionsStack(
             app,
             f"BffSubscriptions-{config.env_slug}",
             environment_config=config,
@@ -30,6 +31,16 @@ def build_app(code_path: Path = LAMBDA_CODE) -> App:
             web_client=data_stack.web_client,
             termination_protection=config.termination_protection,
             description=f"BFF Subscriptions Stack ({config.env} - BFF Subscriptions)",
+        )
+        BffSubscriptionsAuthRoutesStack(
+            app,
+            f"BffSubscriptionsAuthRoutes-{config.env_slug}",
+            environment_config=config,
+            env=Environment(account=config.account, region=config.region),
+            http_api=bff_stack.http_api,
+            authentication_functions=bff_stack.authentication_functions,
+            termination_protection=config.termination_protection,
+            description=f"BFF Subscriptions Auth Routes Stack ({config.env} - BFF Subscriptions)",
         )
 
     return app

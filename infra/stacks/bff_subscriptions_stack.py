@@ -1,10 +1,10 @@
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from aws_cdk import Duration, RemovalPolicy, Stack, Tags
-from aws_cdk.aws_apigatewayv2 import HttpApi, HttpMethod
-from aws_cdk.aws_apigatewayv2_integrations import HttpLambdaIntegration
-from aws_cdk.aws_iam import PolicyStatement
+from aws_cdk.aws_apigatewayv2 import HttpApi, HttpAuthorizer, HttpAuthorizerType
+from aws_cdk.aws_iam import PolicyStatement, ServicePrincipal
 from aws_cdk.aws_lambda import Architecture, Code, Function, LoggingFormat, Runtime
 from aws_cdk.aws_logs import LogGroup, RetentionDays
 from aws_cdk.aws_ssm import StringParameter
@@ -14,7 +14,20 @@ from infra.config.environment import EnvironmentConfig
 from infra.stacks.bff_subscriptions_data_stack import SessionStorage, WebClient
 
 
+@dataclass(frozen=True)
+class AuthenticationFunctions:
+    login: Function
+    callback: Function
+    session: Function
+    refresh: Function
+    logout: Function
+
+
 class BffSubscriptionsStack(Stack):
+    http_api: HttpApi
+    authentication_functions: AuthenticationFunctions
+    session_authorizer: HttpAuthorizer
+
     def __init__(
         self,
         scope: Construct,
@@ -37,7 +50,9 @@ class BffSubscriptionsStack(Stack):
             string_value=http_api.api_endpoint,
         )
 
-        self._add_authentication(http_api, environment_config, code_path, session_storage, web_client)
+        self.http_api = http_api
+        self.authentication_functions = self._add_authentication(environment_config, code_path, session_storage, web_client)
+        self.session_authorizer = self._add_authorization(http_api, environment_config, code_path, session_storage, web_client)
 
         Tags.of(self).add("Project", "cdk-bff-subscriptions")
         Tags.of(self).add("Environment", environment_config.env)
@@ -45,12 +60,11 @@ class BffSubscriptionsStack(Stack):
 
     def _add_authentication(
         self,
-        http_api: HttpApi,
         environment_config: EnvironmentConfig,
         code_path: Path,
         session_storage: SessionStorage,
         web_client: WebClient,
-    ) -> None:
+    ) -> AuthenticationFunctions:
         env_slug = environment_config.env_slug
         cognito_domain = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/domain")
         cognito_issuer_url = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/issuer-url")
@@ -100,11 +114,6 @@ class BffSubscriptionsStack(Stack):
             **function_defaults,
         )
         session_storage.key.grant(authentication_login_function, "kms:Encrypt")
-        http_api.add_routes(
-            path="/auth/login",
-            methods=[HttpMethod.GET],
-            integration=HttpLambdaIntegration("AuthenticationLoginIntegration", authentication_login_function),
-        )
 
         authentication_callback_function = Function(
             self,
@@ -133,11 +142,6 @@ class BffSubscriptionsStack(Stack):
         authentication_callback_function.add_to_role_policy(
             PolicyStatement(actions=["lambda:InvokeFunction"], resources=[create_identity_function_arn])
         )
-        http_api.add_routes(
-            path="/auth/callback",
-            methods=[HttpMethod.GET],
-            integration=HttpLambdaIntegration("AuthenticationCallbackIntegration", authentication_callback_function),
-        )
 
         authentication_session_function = Function(
             self,
@@ -151,11 +155,6 @@ class BffSubscriptionsStack(Stack):
             **function_defaults,
         )
         session_storage.table.grant(authentication_session_function, "dynamodb:GetItem")
-        http_api.add_routes(
-            path="/auth/session",
-            methods=[HttpMethod.GET],
-            integration=HttpLambdaIntegration("AuthenticationSessionIntegration", authentication_session_function),
-        )
 
         authentication_refresh_function = Function(
             self,
@@ -181,11 +180,6 @@ class BffSubscriptionsStack(Stack):
         authentication_refresh_function.add_to_role_policy(
             PolicyStatement(actions=["dynamodb:Query"], resources=[f"{identities_table_arn}/index/byIdentityId"])
         )
-        http_api.add_routes(
-            path="/auth/refresh",
-            methods=[HttpMethod.POST],
-            integration=HttpLambdaIntegration("AuthenticationRefreshIntegration", authentication_refresh_function),
-        )
 
         authentication_logout_function = Function(
             self,
@@ -203,8 +197,88 @@ class BffSubscriptionsStack(Stack):
             **function_defaults,
         )
         session_storage.table.grant(authentication_logout_function, "dynamodb:DeleteItem")
-        http_api.add_routes(
-            path="/auth/logout",
-            methods=[HttpMethod.POST],
-            integration=HttpLambdaIntegration("AuthenticationLogoutIntegration", authentication_logout_function),
+
+        return AuthenticationFunctions(
+            login=authentication_login_function,
+            callback=authentication_callback_function,
+            session=authentication_session_function,
+            refresh=authentication_refresh_function,
+            logout=authentication_logout_function,
         )
+
+    def _add_authorization(
+        self,
+        http_api: HttpApi,
+        environment_config: EnvironmentConfig,
+        code_path: Path,
+        session_storage: SessionStorage,
+        web_client: WebClient,
+    ) -> HttpAuthorizer:
+        env_slug = environment_config.env_slug
+        cognito_domain = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/domain")
+        cognito_user_pool_id = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/user-pool-id")
+        app_url = StringParameter.value_for_string_parameter(
+            self, f"/avila-labs/{env_slug}/web-subscriptions/chocala-web-subscriptions-{env_slug}/url"
+        )
+        identities_table_arn = StringParameter.value_for_string_parameter(
+            self, f"/avila-labs/{env_slug}/cdk-modulith-core/identity/identities-table-arn"
+        )
+        redirect_uri = f"{app_url}/api/auth/callback"
+
+        authorization_lambda_log_group = LogGroup(
+            self,
+            "AuthorizationLambdaLogGroup",
+            log_group_name=f"/avila-labs/{env_slug}/bff-subscriptions-authorization-lambda-log-group",
+            retention=RetentionDays.ONE_MONTH,
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        authorization_session_function = Function(
+            self,
+            "AuthorizationSessionFunction",
+            function_name=f"bff-subscriptions-authorization-session-function-{env_slug}",
+            handler="bff_subscriptions.lambdas.session_authorizer_function.handler",
+            runtime=Runtime.PYTHON_3_14,
+            architecture=Architecture.ARM_64,
+            code=Code.from_asset(str(code_path)),
+            memory_size=512,
+            timeout=Duration.seconds(5),
+            logging_format=LoggingFormat.JSON,
+            log_group=authorization_lambda_log_group,
+            environment={
+                "SESSIONS_TABLE_NAME": session_storage.table.table_name,
+                "SESSION_KEY_ARN": session_storage.key.key_arn,
+                "COGNITO_DOMAIN": cognito_domain,
+                "COGNITO_USER_POOL_ID": cognito_user_pool_id,
+                "COGNITO_CLIENT_ID": web_client.client.user_pool_client_id,
+                "COGNITO_CLIENT_SECRET_ARN": web_client.secret.secret_arn,
+                "COGNITO_REDIRECT_URI": redirect_uri,
+                "IDENTITIES_TABLE_ARN": identities_table_arn,
+                "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authorization",
+            },
+        )
+        session_storage.key.grant(authorization_session_function, "kms:Decrypt")
+        session_storage.table.grant(authorization_session_function, "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:DeleteItem")
+        web_client.secret.grant_read(authorization_session_function)
+        authorization_session_function.add_to_role_policy(
+            PolicyStatement(actions=["dynamodb:Query"], resources=[f"{identities_table_arn}/index/byIdentityId"])
+        )
+
+        session_authorizer = HttpAuthorizer(
+            self,
+            "SessionAuthorizer",
+            http_api=http_api,
+            type=HttpAuthorizerType.LAMBDA,
+            authorizer_name="session",
+            authorizer_uri=f"arn:{self.partition}:apigateway:{self.region}:lambda:path/2015-03-31/functions/{authorization_session_function.function_arn}/invocations",
+            identity_source=["$request.header.cookie", "$context.routeKey"],
+            enable_simple_responses=True,
+            results_cache_ttl=Duration.minutes(5),
+        )
+        authorization_session_function.add_permission(
+            "SessionAuthorizerInvokePermission",
+            principal=ServicePrincipal("apigateway.amazonaws.com"),
+            source_arn=self.format_arn(
+                service="execute-api", resource=http_api.api_id, resource_name=f"authorizers/{session_authorizer.authorizer_id}"
+            ),
+        )
+        return session_authorizer

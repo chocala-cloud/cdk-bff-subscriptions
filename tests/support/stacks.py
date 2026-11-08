@@ -1,0 +1,42 @@
+from dataclasses import dataclass
+from pathlib import Path
+
+from aws_cdk import Environment
+
+from infra.config.environment import EnvironmentConfig
+from infra.stacks.bff_subscriptions_auth_routes_stack import BffSubscriptionsAuthRoutesStack
+from infra.stacks.bff_subscriptions_data_stack import BffSubscriptionsDataStack
+from infra.stacks.bff_subscriptions_stack import BffSubscriptionsStack
+from tests.support.cdk_app import create_app
+from tests.support.factory.config import TEST_ACCOUNT
+
+
+@dataclass(frozen=True)
+class BffStacks:
+    data: BffSubscriptionsDataStack
+    bff: BffSubscriptionsStack
+    auth_routes: BffSubscriptionsAuthRoutesStack
+
+
+def create_stacks(config: EnvironmentConfig, code_path: Path) -> BffStacks:
+    app = create_app()
+    env = Environment(account=TEST_ACCOUNT, region=config.region)
+    data = BffSubscriptionsDataStack(app, f"BffSubscriptionsData-{config.env_slug}", environment_config=config, env=env)
+    bff = BffSubscriptionsStack(
+        app,
+        f"BffSubscriptions-{config.env_slug}",
+        environment_config=config,
+        env=env,
+        code_path=code_path,
+        session_storage=data.session_storage,
+        web_client=data.web_client,
+    )
+    auth_routes = BffSubscriptionsAuthRoutesStack(
+        app,
+        f"BffSubscriptionsAuthRoutes-{config.env_slug}",
+        environment_config=config,
+        env=env,
+        http_api=bff.http_api,
+        authentication_functions=bff.authentication_functions,
+    )
+    return BffStacks(data=data, bff=bff, auth_routes=auth_routes)
