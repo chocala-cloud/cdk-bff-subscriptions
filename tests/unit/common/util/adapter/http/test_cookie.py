@@ -1,7 +1,7 @@
 import pytest
 from aws_lambda_powertools.utilities.data_classes import APIGatewayProxyEventV2
 
-from bff_subscriptions.common.util.adapter.cookie import LOGIN_COOKIE, SESSION_COOKIE, build_cookie, build_expired_cookie, get_cookie
+from bff_subscriptions.common.util.adapter.http.cookie import LOGIN_COOKIE, SESSION_COOKIE, build_cookie, build_expired_cookie, get_cookie
 from tests.support.events import load_event
 
 pytestmark = pytest.mark.unit

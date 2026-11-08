@@ -62,7 +62,7 @@ source_modules =
     bff_subscriptions.domain.port.outbound
 forbidden_modules =
     bff_subscriptions.adapter.inbound
-    bff_subscriptions.common.util.adapter.cookie
+    bff_subscriptions.common.util.adapter.http
     bff_subscriptions.domain.port.inbound
     bff_subscriptions.domain.usecase
 

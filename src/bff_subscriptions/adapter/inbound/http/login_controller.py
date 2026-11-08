@@ -2,8 +2,8 @@ from typing import Any
 
 from aws_lambda_powertools.utilities.data_classes import APIGatewayProxyEventV2
 
-from bff_subscriptions.adapter.inbound.http.responses import build_redirect
-from bff_subscriptions.common.util.adapter.cookie import LOGIN_COOKIE, build_cookie
+from bff_subscriptions.common.util.adapter.http.cookie import LOGIN_COOKIE, build_cookie
+from bff_subscriptions.common.util.adapter.http.responses import build_redirect
 from bff_subscriptions.domain.model.session_policy import LOGIN_STATE_LIFETIME
 from bff_subscriptions.domain.port.inbound.start_login_port import StartLoginInputValue, StartLoginPort
 
