@@ -30,15 +30,15 @@ def test_session_without_a_person_leaves_the_person_out_of_the_context() -> None
     assert response == {"isAuthorized": True, "context": {"identityId": "identity-leo"}}
 
 
-def test_request_without_session_cookie_is_denied_before_the_port() -> None:
+def test_request_without_session_cookie_is_unauthorized_before_the_port() -> None:
     event = load_authorizer_event("unit", "session")
     del event["cookies"]
     port = AuthorizeSessionPortStub()
 
     response = handle(event, port)
 
-    assert (response, port.received) == ({"isAuthorized": False}, [])
+    assert (response, port.received) == ({"errorMessage": "Unauthorized"}, [])
 
 
-def test_lost_session_is_denied() -> None:
-    assert handle(load_authorizer_event("unit", "session"), AuthorizeSessionPortStub(missing=True)) == {"isAuthorized": False}
+def test_lost_session_is_unauthorized() -> None:
+    assert handle(load_authorizer_event("unit", "session"), AuthorizeSessionPortStub(missing=True)) == {"errorMessage": "Unauthorized"}

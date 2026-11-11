@@ -140,9 +140,9 @@ def test_an_hour_old_session_is_revalidated_and_picks_up_the_person(platform: Pl
     assert stored.person_id == "person-ana"
 
 
-def test_a_session_cognito_refuses_is_denied_and_deleted(platform: Platform) -> None:
+def test_a_session_cognito_refuses_is_unauthorized_and_deleted(platform: Platform) -> None:
     _start_session(platform, person_id="person-ana", age=timedelta(hours=2))
     platform.cognito.refused = True
 
-    assert _authorize() == {"isAuthorized": False}
+    assert _authorize() == {"errorMessage": "Unauthorized"}
     assert platform.sessions.find("session-1") is None

@@ -11,12 +11,12 @@ from bff_subscriptions.domain.port.inbound.authorize_session_port import Authori
 def handle(event: dict[str, Any], port: AuthorizeSessionPort) -> dict[str, Any]:
     session_id = get_cookie(APIGatewayAuthorizerEventV2(event), SESSION_COOKIE)
     if session_id is None:
-        return _deny()
+        return _unauthorized()
 
     try:
         session = port.handle(AuthorizeSessionInputValue(session_id=session_id))
     except SessionNotFoundError:
-        return _deny()
+        return _unauthorized()
 
     return _allow(session)
 
@@ -29,6 +29,6 @@ def _allow(session: Session) -> dict[str, Any]:
     return response
 
 
-def _deny() -> dict[str, Any]:
-    response: dict[str, Any] = APIGatewayAuthorizerResponseV2(authorize=False).asdict()
-    return response
+def _unauthorized() -> dict[str, Any]:
+    # HTTP API answers this payload with a 401
+    return {"errorMessage": "Unauthorized"}

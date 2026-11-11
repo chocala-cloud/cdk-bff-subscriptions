@@ -159,4 +159,4 @@ def test_callback_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None
 def test_session_authorizer_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None:
     event = json.loads((_EVENTS / "api_gateway_authorizer_v2_session_without_cookie.json").read_text())
 
-    assert _invoke(lambda_runtime, event) == {"isAuthorized": False}
+    assert _invoke(lambda_runtime, event) == {"errorMessage": "Unauthorized"}

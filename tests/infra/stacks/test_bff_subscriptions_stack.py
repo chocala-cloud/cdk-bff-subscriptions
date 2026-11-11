@@ -111,7 +111,7 @@ def test_production_publishes_its_own_api_url(prod: Template) -> None:
     assert set(_parameters(prod)) == {"/avila-labs/production/cdk-bff-subscriptions/api-url"}
 
 
-def test_session_authorizer_is_a_simple_lambda_authorizer_cached_per_cookie_and_route(dev: Template) -> None:
+def test_session_authorizer_is_a_simple_lambda_authorizer_without_identity_sources_or_cache(dev: Template) -> None:
     (authorizer,) = dev.find_resources("AWS::ApiGatewayV2::Authorizer").values()
 
     assert authorizer["Properties"] == {
@@ -129,9 +129,9 @@ def test_session_authorizer_is_a_simple_lambda_authorizer_cached_per_cookie_and_
                 ],
             ]
         },
-        "IdentitySource": ["$request.header.cookie", "$context.routeKey"],
+        "IdentitySource": [],
         "EnableSimpleResponses": True,
-        "AuthorizerResultTtlInSeconds": 300,
+        "AuthorizerResultTtlInSeconds": 0,
     }
 
 
