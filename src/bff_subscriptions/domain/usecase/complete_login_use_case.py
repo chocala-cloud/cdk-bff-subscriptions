@@ -13,11 +13,13 @@ from bff_subscriptions.domain.port.inbound.complete_login_port import CompleteLo
 from bff_subscriptions.domain.port.outbound.authorization_server_client import AuthorizationServerClient
 from bff_subscriptions.domain.port.outbound.encryption_client import EncryptionClient
 from bff_subscriptions.domain.port.outbound.identity_client import IdentityClient
+from bff_subscriptions.domain.port.outbound.login_state_encryption_client import LoginStateEncryptionClient
 from bff_subscriptions.domain.port.outbound.session_repository import SessionRepository
 
 
 @dataclass(frozen=True, slots=True)
 class CompleteLoginUseCase(CompleteLoginPort):
+    login_state_encryption_client: LoginStateEncryptionClient
     encryption_client: EncryptionClient
     authorization_server_client: AuthorizationServerClient
     identity_client: IdentityClient
@@ -50,7 +52,7 @@ class CompleteLoginUseCase(CompleteLoginPort):
 
     def _decrypt_login_state(self, encrypted_login_state: str) -> LoginState:
         try:
-            return self.encryption_client.decrypt_login_state(encrypted_login_state)
+            return self.login_state_encryption_client.decrypt_login_state(encrypted_login_state)
         except InternalServerError as error:
             raise LoginRejectedError("login cookie cannot be decrypted") from error
 

@@ -110,7 +110,7 @@ class BffSubscriptionsStack(Stack):
             function_name=f"bff-subscriptions-authentication-login-function-{env_slug}",
             handler="bff_subscriptions.lambdas.login_function.handler",
             environment={
-                "SESSION_KEY_ARN": session_storage.key.key_arn,
+                "LOGIN_STATE_SECRET_ARN": session_storage.login_state_secret.secret_arn,
                 "COGNITO_DOMAIN": cognito_domain,
                 "COGNITO_CLIENT_ID": web_client.client.user_pool_client_id,
                 "COGNITO_REDIRECT_URI": redirect_uri,
@@ -119,7 +119,7 @@ class BffSubscriptionsStack(Stack):
             },
             **function_defaults,
         )
-        session_storage.key.grant(authentication_login_function, "kms:Encrypt")
+        session_storage.login_state_secret.grant_read(authentication_login_function)
 
         authentication_callback_function = Function(
             self,
@@ -128,6 +128,7 @@ class BffSubscriptionsStack(Stack):
             handler="bff_subscriptions.lambdas.callback_function.handler",
             environment={
                 "SESSIONS_TABLE_NAME": session_storage.table.table_name,
+                "LOGIN_STATE_SECRET_ARN": session_storage.login_state_secret.secret_arn,
                 "SESSION_KEY_ARN": session_storage.key.key_arn,
                 "COGNITO_DOMAIN": cognito_domain,
                 "COGNITO_ISSUER_URL": cognito_issuer_url,
@@ -141,7 +142,8 @@ class BffSubscriptionsStack(Stack):
             },
             **function_defaults,
         )
-        session_storage.key.grant(authentication_callback_function, "kms:Encrypt", "kms:Decrypt")
+        session_storage.login_state_secret.grant_read(authentication_callback_function)
+        session_storage.key.grant(authentication_callback_function, "kms:Encrypt")
         session_storage.table.grant(authentication_callback_function, "dynamodb:PutItem")
         web_client.secret.grant_read(authentication_callback_function)
         authentication_callback_function.add_to_role_policy(PolicyStatement(actions=["dynamodb:GetItem"], resources=[identities_table_arn]))

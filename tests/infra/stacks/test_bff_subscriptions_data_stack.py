@@ -103,14 +103,21 @@ def test_session_key_rotates(dev: Template) -> None:
     dev.has_resource_properties("AWS::KMS::Key", {"EnableKeyRotation": True})
 
 
+def test_session_key_only_encrypts_refresh_tokens(dev: Template) -> None:
+    dev.has_resource_properties("AWS::KMS::Key", {"Description": "Encrypts refresh tokens in sessions"})
+
+
 def test_session_key_alias_uses_the_env_slug(dev: Template) -> None:
     dev.has_resource_properties("AWS::KMS::Alias", {"AliasName": "alias/avila-labs/development/cdk-bff-subscriptions/session-key"})
 
 
-def test_owns_one_web_client_and_its_secret(dev: Template) -> None:
+def test_owns_one_web_client(dev: Template) -> None:
     dev.resource_count_is("AWS::Cognito::UserPoolClient", 1)
-    dev.resource_count_is("AWS::SecretsManager::Secret", 1)
     dev.resource_count_is("Custom::DescribeCognitoUserPoolClient", 1)
+
+
+def test_owns_the_client_secret_and_the_login_state_secret(dev: Template) -> None:
+    dev.resource_count_is("AWS::SecretsManager::Secret", 2)
 
 
 def test_web_client_is_confidential_and_allows_only_the_code_flow(dev: Template) -> None:
@@ -258,6 +265,23 @@ def test_client_secret_lives_in_secrets_manager_and_is_never_a_literal(dev: Temp
     )
 
 
+def test_login_state_secret_is_generated_by_secrets_manager_and_never_a_literal(dev: Template) -> None:
+    dev.has_resource(
+        "AWS::SecretsManager::Secret",
+        {
+            "Properties": Match.object_like(
+                {
+                    "Name": "avila-labs/development/cdk-bff-subscriptions/login-state-secret",
+                    "Description": "Seals the BFF login cookie",
+                    "GenerateSecretString": {"PasswordLength": 64, "ExcludePunctuation": True},
+                    "SecretString": Match.absent(),
+                }
+            ),
+            "DeletionPolicy": "Delete",
+        },
+    )
+
+
 def test_the_secret_reader_can_only_describe_clients_of_this_pool(dev: Template) -> None:
     policies = dev.find_resources("AWS::IAM::Policy")
     assert policies, "no IAM policy in the template: the permission check would be vacuous"
@@ -291,6 +315,7 @@ def test_logical_ids_never_change(dev: Template) -> None:
         "BffSubscriptionsUserPoolClientDescribeCognitoUserPoolClientB3DC277F",
         "BffSubscriptionsUserPoolClientDescribeCognitoUserPoolClientCustomResourcePolicy90E6A5A9",
         "BffSubscriptionsUserPoolClientE0AE49AD",
+        "LoginStateSecretBE3E3CC6",
         "SessionKey0FE01E29",
         "SessionKeyAliasE94A08C0",
         "SessionsTable7C302024",

@@ -1,3 +1,4 @@
+import base64
 from collections.abc import Iterator
 
 import boto3
@@ -6,12 +7,8 @@ from moto import mock_aws
 
 from bff_subscriptions.adapter.outbound.kms.kms_encryption_client import KmsEncryptionClient
 from bff_subscriptions.domain.model.errors import InternalServerError
-from bff_subscriptions.domain.model.login_state import LoginState
-from tests.support.stubs import NOW
 
 pytestmark = pytest.mark.integration
-
-_LOGIN_STATE = LoginState(state="state-1", code_verifier="verifier-1", return_to="/invite/abc", issued_at=NOW)
 
 
 @pytest.fixture
@@ -22,8 +19,9 @@ def encryption_client() -> Iterator[KmsEncryptionClient]:
         yield KmsEncryptionClient(kms=kms, key_arn=key_arn)
 
 
-def test_login_state_decrypts_to_what_was_encrypted(encryption_client: KmsEncryptionClient) -> None:
-    assert encryption_client.decrypt_login_state(encryption_client.encrypt_login_state(_LOGIN_STATE)) == _LOGIN_STATE
+def _seal(encryption_client: KmsEncryptionClient, *, purpose: str) -> str:
+    response = encryption_client.kms.encrypt(KeyId=encryption_client.key_arn, Plaintext=b"refresh-token", EncryptionContext={"purpose": purpose})
+    return base64.urlsafe_b64encode(response["CiphertextBlob"]).rstrip(b"=").decode("ascii")
 
 
 def test_refresh_token_decrypts_to_what_was_encrypted(encryption_client: KmsEncryptionClient) -> None:
@@ -31,13 +29,19 @@ def test_refresh_token_decrypts_to_what_was_encrypted(encryption_client: KmsEncr
 
 
 def test_encrypted_value_is_cookie_safe(encryption_client: KmsEncryptionClient) -> None:
-    encrypted = encryption_client.encrypt_login_state(_LOGIN_STATE)
+    encrypted = encryption_client.encrypt_refresh_token("refresh-token")
 
     assert set(encrypted) <= set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
 
 
-def test_login_ciphertext_does_not_decrypt_as_a_refresh_token(encryption_client: KmsEncryptionClient) -> None:
-    encrypted = encryption_client.encrypt_login_state(_LOGIN_STATE)
+def test_decrypts_a_value_sealed_under_the_refresh_token_purpose(encryption_client: KmsEncryptionClient) -> None:
+    encrypted = _seal(encryption_client, purpose="refresh-token")
+
+    assert encryption_client.decrypt_refresh_token(encrypted) == "refresh-token"
+
+
+def test_a_value_sealed_for_another_purpose_does_not_decrypt(encryption_client: KmsEncryptionClient) -> None:
+    encrypted = _seal(encryption_client, purpose="login-state")
 
     with pytest.raises(InternalServerError, match=r"^encrypted value cannot be decrypted$"):
         encryption_client.decrypt_refresh_token(encrypted)
@@ -45,4 +49,4 @@ def test_login_ciphertext_does_not_decrypt_as_a_refresh_token(encryption_client:
 
 def test_tampered_value_does_not_decrypt(encryption_client: KmsEncryptionClient) -> None:
     with pytest.raises(InternalServerError, match=r"^encrypted value cannot be decrypted$"):
-        encryption_client.decrypt_login_state("bm90LWEtY2lwaGVydGV4dA")
+        encryption_client.decrypt_refresh_token("bm90LWEtY2lwaGVydGV4dA")

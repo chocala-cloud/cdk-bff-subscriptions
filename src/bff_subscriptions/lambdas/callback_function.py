@@ -21,11 +21,13 @@ def _build_port() -> CompleteLoginPort:
     import httpx
     import jwt
 
+    from bff_subscriptions.adapter.outbound.aesgcm.aes_gcm_login_state_encryption_client import AesGcmLoginStateEncryptionClient
     from bff_subscriptions.adapter.outbound.cognito.cognito_authorization_server_client import CognitoAuthorizationServerClient
     from bff_subscriptions.adapter.outbound.dynamodb.dynamodb_session_repository import DynamoDbSessionRepository
     from bff_subscriptions.adapter.outbound.identity.modulith_identity_client import ModulithIdentityClient
     from bff_subscriptions.adapter.outbound.kms.kms_encryption_client import KmsEncryptionClient
     from bff_subscriptions.adapter.outbound.secretsmanager.client_secret import get_client_secret
+    from bff_subscriptions.adapter.outbound.secretsmanager.login_state_secret import get_login_state_secret
     from bff_subscriptions.config.app_config import read_env
     from bff_subscriptions.domain.usecase.complete_login_use_case import CompleteLoginUseCase
 
@@ -34,6 +36,9 @@ def _build_port() -> CompleteLoginPort:
     issuer = read_env("COGNITO_ISSUER_URL")
 
     return CompleteLoginUseCase(
+        login_state_encryption_client=AesGcmLoginStateEncryptionClient(
+            read_secret=partial(get_login_state_secret, read_env("LOGIN_STATE_SECRET_ARN"))
+        ),
         encryption_client=KmsEncryptionClient(kms=boto3.client("kms"), key_arn=read_env("SESSION_KEY_ARN")),
         authorization_server_client=CognitoAuthorizationServerClient(
             domain=read_env("COGNITO_DOMAIN"),

@@ -23,6 +23,7 @@ _LAMBDA_IMAGE = "public.ecr.aws/lambda/python:3.14"
 _ENVIRONMENT = {
     "AWS_DEFAULT_REGION": "eu-west-1",
     "SESSIONS_TABLE_NAME": "sessions",
+    "LOGIN_STATE_SECRET_ARN": "arn:aws:secretsmanager:eu-west-1:111111111111:secret:login-state-secret",
     "SESSION_KEY_ARN": "arn:aws:kms:eu-west-1:111111111111:key/00000000-0000-0000-0000-000000000000",
     "COGNITO_DOMAIN": "auth.test",
     "COGNITO_ISSUER_URL": "https://cognito-idp.eu-west-1.amazonaws.com/eu-west-1_test",

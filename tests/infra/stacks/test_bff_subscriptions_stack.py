@@ -28,6 +28,7 @@ def _data_output(output_name: str) -> dict[str, Any]:
 
 
 _SESSION_KEY_ARN = _data_output("PublishOutputFnGetAttSessionKey0FE01E29Arn7B6273FF")
+_LOGIN_STATE_SECRET_ARN = _data_output("PublishOutputRefLoginStateSecretBE3E3CC63045822E")
 _SESSIONS_TABLE_NAME = _data_output("PublishOutputRefSessionsTable7C3020240F8C8DEA")
 _SESSIONS_TABLE_ARN = _data_output("PublishOutputFnGetAttSessionsTable7C302024Arn5DD9B45F")
 _COGNITO_CLIENT_ID = _data_output("PublishOutputRefBffSubscriptionsUserPoolClientE0AE49ADD5B47D3F")
@@ -53,7 +54,7 @@ def _statements(template: Template, name: str, area: str = "authentication") -> 
     return statements
 
 
-def _allow(action: str | list[str], resource: Mapping[str, Any]) -> dict[str, Any]:
+def _allow(action: str | list[str], resource: Mapping[str, Any] | list[Mapping[str, Any]]) -> dict[str, Any]:
     return {"Action": action, "Effect": "Allow", "Resource": resource}
 
 
@@ -214,7 +215,7 @@ def test_each_function_gets_exactly_its_environment(dev: Template) -> None:
 
     assert environments == {
         "login": {
-            "SESSION_KEY_ARN": _SESSION_KEY_ARN,
+            "LOGIN_STATE_SECRET_ARN": _LOGIN_STATE_SECRET_ARN,
             "COGNITO_DOMAIN": domain,
             "COGNITO_CLIENT_ID": _COGNITO_CLIENT_ID,
             "COGNITO_REDIRECT_URI": redirect_uri,
@@ -223,6 +224,7 @@ def test_each_function_gets_exactly_its_environment(dev: Template) -> None:
         | service,
         "callback": {
             "SESSIONS_TABLE_NAME": _SESSIONS_TABLE_NAME,
+            "LOGIN_STATE_SECRET_ARN": _LOGIN_STATE_SECRET_ARN,
             "SESSION_KEY_ARN": _SESSION_KEY_ARN,
             "COGNITO_DOMAIN": domain,
             "COGNITO_ISSUER_URL": issuer,
@@ -294,12 +296,12 @@ def test_each_function_can_do_exactly_its_use_case_on_its_own_resources(dev: Tem
     statements = {name: _statements(dev, name) for name in _FUNCTIONS}
 
     assert statements == {
-        "login": [_XRAY, _allow("kms:Encrypt", _SESSION_KEY_ARN)],
+        "login": [_XRAY, _allow(["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"], _LOGIN_STATE_SECRET_ARN)],
         "callback": [
             _XRAY,
-            _allow(["kms:Decrypt", "kms:Encrypt"], _SESSION_KEY_ARN),
+            _allow(["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"], [_CLIENT_SECRET_ARN, _LOGIN_STATE_SECRET_ARN]),
+            _allow("kms:Encrypt", _SESSION_KEY_ARN),
             _allow("dynamodb:PutItem", _SESSIONS_TABLE_ARN),
-            _allow(["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"], _CLIENT_SECRET_ARN),
             _allow("dynamodb:GetItem", identities_arn),
             _allow("lambda:InvokeFunction", create_identity_arn),
         ],

@@ -13,15 +13,18 @@ logger = Logger()
 
 @lru_cache(maxsize=1)
 def _build_port() -> StartLoginPort:
-    import boto3
+    from functools import partial
 
+    from bff_subscriptions.adapter.outbound.aesgcm.aes_gcm_login_state_encryption_client import AesGcmLoginStateEncryptionClient
     from bff_subscriptions.adapter.outbound.cognito.cognito_authorization_server_client import CognitoAuthorizationServerClient
-    from bff_subscriptions.adapter.outbound.kms.kms_encryption_client import KmsEncryptionClient
+    from bff_subscriptions.adapter.outbound.secretsmanager.login_state_secret import get_login_state_secret
     from bff_subscriptions.config.app_config import read_env
     from bff_subscriptions.domain.usecase.start_login_use_case import StartLoginUseCase
 
     return StartLoginUseCase(
-        encryption_client=KmsEncryptionClient(kms=boto3.client("kms"), key_arn=read_env("SESSION_KEY_ARN")),
+        login_state_encryption_client=AesGcmLoginStateEncryptionClient(
+            read_secret=partial(get_login_state_secret, read_env("LOGIN_STATE_SECRET_ARN"))
+        ),
         authorization_server_client=CognitoAuthorizationServerClient(
             domain=read_env("COGNITO_DOMAIN"),
             client_id=read_env("COGNITO_CLIENT_ID"),
