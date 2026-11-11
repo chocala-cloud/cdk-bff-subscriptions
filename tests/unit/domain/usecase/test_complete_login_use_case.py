@@ -12,6 +12,7 @@ from tests.support.stubs import (
     AuthorizationServerClientStub,
     EncryptionClientStub,
     IdentityClientStub,
+    LoginStateEncryptionClientStub,
     SessionRepositoryStub,
 )
 
@@ -21,7 +22,7 @@ _LOGIN_STATE = LoginState(state="state-1", code_verifier="verifier-1", return_to
 
 
 def _encrypted(login_state: LoginState = _LOGIN_STATE) -> str:
-    return EncryptionClientStub().encrypt_login_state(login_state)
+    return LoginStateEncryptionClientStub().encrypt_login_state(login_state)
 
 
 def _use_case(
@@ -32,6 +33,7 @@ def _use_case(
     elapsed: timedelta = timedelta(minutes=1),
 ) -> CompleteLoginUseCase:
     return CompleteLoginUseCase(
+        login_state_encryption_client=LoginStateEncryptionClientStub(),
         encryption_client=EncryptionClientStub(),
         authorization_server_client=authorization_server_client or AuthorizationServerClientStub(),
         identity_client=identity_client or IdentityClientStub(),

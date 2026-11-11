@@ -8,16 +8,16 @@ from bff_subscriptions.domain.model.login_screen import LoginScreen
 from bff_subscriptions.domain.model.login_state import LoginState
 from bff_subscriptions.domain.port.inbound.start_login_port import StartLoginInputValue
 from bff_subscriptions.domain.usecase.start_login_use_case import StartLoginUseCase
-from tests.support.stubs import NOW, AuthorizationServerClientStub, EncryptionClientStub
+from tests.support.stubs import NOW, AuthorizationServerClientStub, LoginStateEncryptionClientStub
 
 pytestmark = pytest.mark.unit
 
 
 def _start(return_to: str | None) -> tuple[LoginState, dict[str, list[str]]]:
     started = StartLoginUseCase(
-        encryption_client=EncryptionClientStub(), authorization_server_client=AuthorizationServerClientStub(), clock=lambda: NOW
+        login_state_encryption_client=LoginStateEncryptionClientStub(), authorization_server_client=AuthorizationServerClientStub(), clock=lambda: NOW
     ).handle(StartLoginInputValue(return_to=return_to, screen=LoginScreen.SIGN_IN))
-    login_state = EncryptionClientStub().decrypt_login_state(started.encrypted_login_state)
+    login_state = LoginStateEncryptionClientStub().decrypt_login_state(started.encrypted_login_state)
     return login_state, parse_qs(urlsplit(started.authorization_url).query)
 
 
@@ -33,7 +33,9 @@ def test_authorization_url_carries_the_state_and_the_s256_challenge_of_the_encry
 @pytest.mark.parametrize("screen", [LoginScreen.SIGN_IN, LoginScreen.SIGN_UP], ids=["sign-in", "sign-up"])
 def test_login_asks_the_authorization_server_for_the_requested_screen(screen: LoginScreen) -> None:
     authorization_server_client = AuthorizationServerClientStub()
-    use_case = StartLoginUseCase(encryption_client=EncryptionClientStub(), authorization_server_client=authorization_server_client, clock=lambda: NOW)
+    use_case = StartLoginUseCase(
+        login_state_encryption_client=LoginStateEncryptionClientStub(), authorization_server_client=authorization_server_client, clock=lambda: NOW
+    )
 
     use_case.handle(StartLoginInputValue(return_to="/invite/abc", screen=screen))
 

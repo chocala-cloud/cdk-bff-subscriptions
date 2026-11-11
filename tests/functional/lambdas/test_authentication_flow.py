@@ -76,6 +76,7 @@ def platform(monkeypatch: pytest.MonkeyPatch, httpserver: HTTPServer) -> Iterato
         identities = _create_identities_table()
         for name, value in {
             "SESSIONS_TABLE_NAME": _create_sessions_table(),
+            "LOGIN_STATE_SECRET_ARN": boto3.client("secretsmanager").create_secret(Name="login-state-secret", SecretString="secret-2")["ARN"],
             "SESSION_KEY_ARN": boto3.client("kms").create_key()["KeyMetadata"]["Arn"],
             "COGNITO_DOMAIN": "auth.test",
             "COGNITO_ISSUER_URL": issuer,
@@ -187,10 +188,10 @@ def test_sign_up_sends_the_person_to_cognito_sign_up_with_the_pkce_request(platf
     }
 
 
-def test_login_without_its_session_key_fails_while_wiring(platform: Platform, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("SESSION_KEY_ARN")
+def test_login_without_its_login_state_secret_fails_while_wiring(platform: Platform, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LOGIN_STATE_SECRET_ARN")
 
-    with pytest.raises(MissingConfigError, match=r"^environment variable SESSION_KEY_ARN is not set$"):
+    with pytest.raises(MissingConfigError, match=r"^environment variable LOGIN_STATE_SECRET_ARN is not set$"):
         login_function.handler(_event("login"), create_lambda_context())
 
 

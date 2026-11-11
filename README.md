@@ -9,7 +9,7 @@ context, and one routes stack per area that maps its HTTP routes to Lambda funct
 
 | Stack                                     | What it owns                                                                                                 |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `BffSubscriptionsData-<env-slug>`         | `sessions` table, session KMS key, the web Cognito client and its secret                                     |
+| `BffSubscriptionsData-<env-slug>`         | `sessions` table, session KMS key, login-state secret, the web Cognito client and its secret                 |
 | `BffSubscriptions-<env-slug>`             | HTTP API (without a stage), the `lambda-auth` functions, the session authorizer, X-Ray, alarms               |
 | `BffSubscriptions<Area>Routes-<env-slug>` | the routes of one area and their throttling: `Auth` today, one per `cdk-modulith-core` module as they arrive |
 | `BffSubscriptionsStage-<env-slug>`        | the `$default` stage: default and per-route throttling, access logs. Deployed after every routes stack       |
@@ -33,8 +33,8 @@ The `session` authorizer passes `{identityId, personId?}` in `requestContext.aut
 | ------------------------------------------------------ | -------------------------------------------------------- | ----------------------------------------------- |
 | `/avila-labs/<env-slug>/cdk-bff-subscriptions/api-url` | The HTTP API's `execute-api` endpoint, no trailing slash | `web-subscriptions` (the `/api/<*>` proxy rule) |
 
-Secrets Manager: `avila-labs/<env-slug>/cdk-bff-subscriptions/cognito/client-secret`, read only by this
-repo's own Lambdas.
+Secrets Manager: `avila-labs/<env-slug>/cdk-bff-subscriptions/cognito/client-secret` and
+`avila-labs/<env-slug>/cdk-bff-subscriptions/login-state-secret`, read only by this repo's own Lambdas.
 
 ### Read at deploy time
 

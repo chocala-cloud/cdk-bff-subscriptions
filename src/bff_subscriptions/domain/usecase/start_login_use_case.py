@@ -9,14 +9,14 @@ from bff_subscriptions.common.util.usecase.clock import get_utc_now
 from bff_subscriptions.domain.model.login_state import LoginState
 from bff_subscriptions.domain.port.inbound.start_login_port import StartLoginInputValue, StartLoginOutputValue, StartLoginPort
 from bff_subscriptions.domain.port.outbound.authorization_server_client import AuthorizationServerClient
-from bff_subscriptions.domain.port.outbound.encryption_client import EncryptionClient
+from bff_subscriptions.domain.port.outbound.login_state_encryption_client import LoginStateEncryptionClient
 
 _DEFAULT_RETURN_TO = "/"
 
 
 @dataclass(frozen=True, slots=True)
 class StartLoginUseCase(StartLoginPort):
-    encryption_client: EncryptionClient
+    login_state_encryption_client: LoginStateEncryptionClient
     authorization_server_client: AuthorizationServerClient
     clock: Callable[[], datetime] = get_utc_now
 
@@ -32,7 +32,7 @@ class StartLoginUseCase(StartLoginPort):
         authorization_url = self.authorization_server_client.build_authorization_url(
             login_state.state, code_challenge, start_login_input_value.screen
         )
-        encrypted_login_state = self.encryption_client.encrypt_login_state(login_state)
+        encrypted_login_state = self.login_state_encryption_client.encrypt_login_state(login_state)
 
         return StartLoginOutputValue(authorization_url=authorization_url, encrypted_login_state=encrypted_login_state)
 

@@ -263,6 +263,7 @@ source = { editable = "." }
 dependencies = [
     { name = "aws-lambda-powertools", extra = ["parser"] },
     { name = "boto3" },
+    { name = "cryptography" },
     { name = "httpx" },
     { name = "pydantic" },
     { name = "pyjwt", extra = ["crypto"] },
@@ -296,6 +297,7 @@ test = [
 requires-dist = [
     { name = "aws-lambda-powertools", extras = ["parser"], specifier = ">=3.0" },
     { name = "boto3", specifier = ">=1.35" },
+    { name = "cryptography", specifier = ">=50" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "pydantic", specifier = ">=2.14.1" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10" },

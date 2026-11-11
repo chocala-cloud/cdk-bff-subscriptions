@@ -16,7 +16,7 @@ from aws_cdk.aws_cognito import (
 )
 from aws_cdk.aws_dynamodb import Attribute, AttributeType, Billing, TableV2
 from aws_cdk.aws_kms import Key
-from aws_cdk.aws_secretsmanager import Secret
+from aws_cdk.aws_secretsmanager import Secret, SecretStringGenerator
 from aws_cdk.aws_ssm import StringParameter
 from constructs import Construct
 
@@ -29,6 +29,7 @@ _MANAGED_LOGIN_SETTINGS = Path(__file__).with_name("managed_login_settings.json"
 class SessionStorage:
     table: TableV2
     key: Key
+    login_state_secret: Secret
 
 
 @dataclass(frozen=True)
@@ -48,7 +49,7 @@ class BffSubscriptionsDataStack(Stack):
             self,
             "SessionKey",
             alias=f"avila-labs/{environment_config.env_slug}/cdk-bff-subscriptions/session-key",
-            description="Seals the BFF login cookie and encrypts refresh tokens in sessions",
+            description="Encrypts refresh tokens in sessions",
             enable_key_rotation=True,
             removal_policy=RemovalPolicy.RETAIN,
         )
@@ -62,7 +63,16 @@ class BffSubscriptionsDataStack(Stack):
             deletion_protection=True,
             removal_policy=RemovalPolicy.RETAIN,
         )
-        self.session_storage = SessionStorage(table=sessions_table, key=session_key)
+
+        login_state_secret = Secret(
+            self,
+            "LoginStateSecret",
+            secret_name=f"avila-labs/{environment_config.env_slug}/cdk-bff-subscriptions/login-state-secret",
+            description="Seals the BFF login cookie",
+            generate_secret_string=SecretStringGenerator(password_length=64, exclude_punctuation=True),
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        self.session_storage = SessionStorage(table=sessions_table, key=session_key, login_state_secret=login_state_secret)
 
         self.web_client = self._create_web_client(environment_config)
 

@@ -20,6 +20,7 @@ from bff_subscriptions.domain.port.inbound.start_login_port import StartLoginInp
 from bff_subscriptions.domain.port.outbound.authorization_server_client import AuthorizationServerClient
 from bff_subscriptions.domain.port.outbound.encryption_client import EncryptionClient
 from bff_subscriptions.domain.port.outbound.identity_client import IdentityClient
+from bff_subscriptions.domain.port.outbound.login_state_encryption_client import LoginStateEncryptionClient
 from bff_subscriptions.domain.port.outbound.session_repository import SessionRepository
 
 NOW = datetime(2026, 10, 28, 9, 0, tzinfo=UTC)
@@ -48,7 +49,7 @@ def create_session(
 SESSION = create_session()
 
 
-class EncryptionClientStub(EncryptionClient):
+class LoginStateEncryptionClientStub(LoginStateEncryptionClient):
     def encrypt_login_state(self, login_state: LoginState) -> str:
         fields = [login_state.state, login_state.code_verifier, login_state.return_to, login_state.issued_at.isoformat()]
         return f"login-state:{json.dumps(fields)}"
@@ -57,6 +58,8 @@ class EncryptionClientStub(EncryptionClient):
         state, code_verifier, return_to, issued_at = json.loads(_decrypt(encrypted, "login-state"))
         return LoginState(state=state, code_verifier=code_verifier, return_to=return_to, issued_at=datetime.fromisoformat(issued_at))
 
+
+class EncryptionClientStub(EncryptionClient):
     def encrypt_refresh_token(self, refresh_token: str) -> str:
         return f"refresh-token:{refresh_token}"
 
