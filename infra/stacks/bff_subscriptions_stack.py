@@ -97,7 +97,8 @@ class BffSubscriptionsStack(Stack):
             "runtime": Runtime.PYTHON_3_14,
             "architecture": Architecture.ARM_64,
             "code": Code.from_asset(str(code_path)),
-            "memory_size": 1024,
+            # 1769 MB is one full vCPU: less slows the cold start, more pays for a vCPU single-threaded Python never uses
+            "memory_size": 1769,
             "timeout": Duration.seconds(10),
             "logging_format": LoggingFormat.JSON,
             "log_group": authentication_lambda_log_group,
@@ -248,7 +249,7 @@ class BffSubscriptionsStack(Stack):
             runtime=Runtime.PYTHON_3_14,
             architecture=Architecture.ARM_64,
             code=Code.from_asset(str(code_path)),
-            memory_size=1024,
+            memory_size=1769,
             timeout=Duration.seconds(10),
             logging_format=LoggingFormat.JSON,
             log_group=authorization_lambda_log_group,
@@ -279,9 +280,9 @@ class BffSubscriptionsStack(Stack):
             type=HttpAuthorizerType.LAMBDA,
             authorizer_name="session",
             authorizer_uri=f"arn:{self.partition}:apigateway:{self.region}:lambda:path/2015-03-31/functions/{authorization_session_function.function_arn}/invocations",
-            identity_source=[],
+            identity_source=["$request.header.cookie", "$context.routeKey"],
             enable_simple_responses=True,
-            results_cache_ttl=Duration.seconds(0),
+            results_cache_ttl=Duration.minutes(5),
         )
         authorization_session_function.add_permission(
             "SessionAuthorizerInvokePermission",

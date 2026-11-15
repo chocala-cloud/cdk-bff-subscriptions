@@ -111,7 +111,7 @@ def test_production_publishes_its_own_api_url(prod: Template) -> None:
     assert set(_parameters(prod)) == {"/avila-labs/production/cdk-bff-subscriptions/api-url"}
 
 
-def test_session_authorizer_is_a_simple_lambda_authorizer_without_identity_sources_or_cache(dev: Template) -> None:
+def test_session_authorizer_is_a_simple_lambda_authorizer_cached_per_cookie_and_route(dev: Template) -> None:
     (authorizer,) = dev.find_resources("AWS::ApiGatewayV2::Authorizer").values()
 
     assert authorizer["Properties"] == {
@@ -129,9 +129,9 @@ def test_session_authorizer_is_a_simple_lambda_authorizer_without_identity_sourc
                 ],
             ]
         },
-        "IdentitySource": [],
+        "IdentitySource": ["$request.header.cookie", "$context.routeKey"],
         "EnableSimpleResponses": True,
-        "AuthorizerResultTtlInSeconds": 0,
+        "AuthorizerResultTtlInSeconds": 300,
     }
 
 
@@ -170,7 +170,7 @@ def test_function_runs_the_artifact_on_python_314_arm64(dev: Template, name: str
         "python3.14",
         ["arm64"],
     )
-    assert (properties["MemorySize"], properties["Timeout"]) == (1024, 10)
+    assert (properties["MemorySize"], properties["Timeout"]) == (1769, 10)
     assert properties["LoggingConfig"] == {"LogFormat": "JSON", "LogGroup": {"Ref": "AuthenticationLambdaLogGroup19222ECD"}}
 
 
@@ -182,7 +182,7 @@ def test_authorizer_function_runs_the_artifact_on_python_314_arm64_within_the_ap
         "python3.14",
         ["arm64"],
     )
-    assert (properties["MemorySize"], properties["Timeout"]) == (1024, 10)
+    assert (properties["MemorySize"], properties["Timeout"]) == (1769, 10)
     assert properties["LoggingConfig"] == {"LogFormat": "JSON", "LogGroup": {"Ref": "AuthorizationLambdaLogGroupA5EAC65C"}}
 
 
