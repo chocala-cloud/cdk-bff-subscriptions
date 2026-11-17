@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from typing import Literal
 
+from infra.config.github import GithubConfig
+
 EnvironmentName = Literal["DEVELOPMENT", "PRODUCTION"]
 EnvironmentSlug = Literal["development", "production"]
 
@@ -12,6 +14,7 @@ class EnvironmentConfig:
     account: str
     region: str
     termination_protection: bool
+    github: GithubConfig
 
     def __post_init__(self) -> None:
         if self.env_slug != self.env.lower():

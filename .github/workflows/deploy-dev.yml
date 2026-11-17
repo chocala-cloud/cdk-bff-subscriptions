@@ -9,35 +9,38 @@ concurrency:
   group: deploy-dev
   cancel-in-progress: false
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   deploy:
     name: CDK deploy (dev)
-    # Dispatch from another branch is refused here and by the environment's branch policy
+    # The dev deploy role trusts only refs/heads/main
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
-    environment: development
     permissions:
       contents: read
       id-token: write
     env:
       PACKAGING_REQUIRE: "1"
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
-      - uses: astral-sh/setup-uv@v6
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          enable-cache: true
+          enable-cache: false
       - run: uv sync --all-groups --locked
       - run: make package
+      # GitHub Free has no branch protection: a pull request with red checks can still be merged
       - run: uv run pytest
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-to-assume: arn:aws:iam::068889454979:role/github-deploy-cdk-bff-subscriptions
           aws-region: eu-west-1
-      - run: npx --yes aws-cdk@2 deploy 'BffSubscriptions*-development' --require-approval never
+      # A replacement or deletion fails here; the owner deploys it locally with make deploy-dev
+      - run: npx --yes aws-cdk@2 deploy 'BffSubscriptions*-development' --require-approval destructive

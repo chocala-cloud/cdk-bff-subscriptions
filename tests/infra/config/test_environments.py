@@ -21,3 +21,11 @@ def test_accounts_and_regions() -> None:
 def test_only_production_is_termination_protected() -> None:
     assert environments["PRODUCTION"].termination_protection is True
     assert environments["DEVELOPMENT"].termination_protection is False
+
+
+def test_github_deploys_main_in_dev_and_owner_tags_in_prod() -> None:
+    development = environments["DEVELOPMENT"].github
+    production = environments["PRODUCTION"].github
+
+    assert (development.deploy_ref, development.deploy_actor_id) == ("refs/heads/main", None)
+    assert (production.deploy_ref, production.deploy_actor_id) == ("refs/tags/v*", "12084834")

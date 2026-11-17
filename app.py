@@ -79,13 +79,14 @@ def build_app(code_path: Path = LAMBDA_CODE) -> App:
         stage_stack.add_stack_dependency(auth_routes_stack)
         stage_stack.add_stack_dependency(identity_routes_stack)
         stage_stack.add_stack_dependency(person_routes_stack)
+        # Outside the BffSubscriptions* selector: CI must never deploy the roles it runs as
         GithubAccessStack(
             app,
             f"GithubAccessBffSubscriptions-{config.env_slug}",
             environment_config=config,
             env=Environment(account=config.account, region=config.region),
             termination_protection=config.termination_protection,
-            description=f"GitHub deploy role ({config.env} - BFF Subscriptions), deployed locally only",
+            description=f"GitHub access ({config.env} - BFF Subscriptions): Actions deploy and diff roles, deployed locally only",
         )
 
     return app

@@ -24,3 +24,24 @@ repos:
     hooks:
       - id: prettier
         types_or: [yaml, json, markdown]
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: v1.32.0
+    hooks:
+      - id: zizmor
+  - repo: local
+    hooks:
+      - id: no-workflow-environment
+        name: workflows never set environment (it replaces ref in the OIDC subject)
+        language: pygrep
+        entry: '^\s*environment:'
+        files: ^\.github/workflows/
+      - id: deploys-stop-on-destructive-changes
+        name: deploy workflows carry --require-approval destructive
+        language: pygrep
+        entry: "require-approval destructive"
+        args: [--negate]
+        files: ^\.github/workflows/deploy-[^/]+\.ya?ml$
