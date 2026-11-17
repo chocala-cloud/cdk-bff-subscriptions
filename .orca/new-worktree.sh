@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Creates a worktree of this repo under .development/worktrees/<branch> and sets it up.
+# Creates a worktree of this repo under .development/worktrees/<project>/<branch> and sets it up,
+# <project> being the main checkout's folder name (the layout Orca uses).
 #
 #   .orca/new-worktree.sh <type>/AVL-<n>-<short-kebab-summary> [base]
 #
@@ -28,7 +29,8 @@ if [[ ! "$branch" =~ "^${types}/(AVL-[0-9]+-)?[a-z0-9]+(-[a-z0-9]+){1,4}$" ]]; t
 fi
 
 MAIN="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
-target="$MAIN/$WORKTREES_DIR/$branch"
+project="${MAIN:t}"
+target="$MAIN/$WORKTREES_DIR/$project/$branch"
 if [[ -e "$target" ]]; then
   log "ERROR: $target already exists" >&2
   exit 1
