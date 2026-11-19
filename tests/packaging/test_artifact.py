@@ -145,14 +145,14 @@ def test_artifact_ships_pyjwt_with_its_crypto_backend(package: Path) -> None:
     assert (package / "cryptography").is_dir()
 
 
-@pytest.mark.parametrize("lambda_runtime", ["bff_subscriptions.lambdas.callback_function.handler"], indirect=True)
+@pytest.mark.parametrize("lambda_runtime", ["bff_subscriptions.lambdas.auth_function.handler"], indirect=True)
 def test_callback_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None:
     event = json.loads((_EVENTS / "http_api_v2_auth_callback_without_code.json").read_text())
 
     response = _invoke(lambda_runtime, event)
 
     assert response["statusCode"] == 401
-    assert response["cookies"] == ["__Host-avl-login=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax"]
+    assert response["cookies"] == ["__Host-avl-login=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"]
 
 
 @pytest.mark.parametrize("lambda_runtime", ["bff_subscriptions.lambdas.session_authorizer_function.handler"], indirect=True)

@@ -1,4 +1,3 @@
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -19,19 +18,11 @@ from infra.stacks.bff_subscriptions_data_stack import SessionStorage, WebClient
 _APP_SUBDOMAIN = "app"
 
 
-@dataclass(frozen=True)
-class AuthenticationFunctions:
-    login: Function
-    callback: Function
-    session: Function
-    refresh: Function
-    logout: Function
-
-
 class BffSubscriptionsStack(Stack):
     http_api: HttpApi
-    authentication_functions: AuthenticationFunctions
+    authentication_function: Function
     session_authorizer: HttpAuthorizer
+    functions: tuple[Function, ...]
 
     def __init__(
         self,
@@ -57,9 +48,10 @@ class BffSubscriptionsStack(Stack):
         )
 
         self.http_api = http_api
-        self.authentication_functions = self._add_authentication(environment_config, code_path, session_storage, web_client)
+        self.authentication_function = self._add_authentication(environment_config, code_path, session_storage, web_client)
         self.session_authorizer = self._add_authorization(http_api, environment_config, code_path, session_storage, web_client)
         self._add_alarms(http_api, environment_config)
+        self.functions = tuple(child for child in self.node.children if isinstance(child, Function))
 
         Tags.of(self).add("Project", "cdk-bff-subscriptions")
         Tags.of(self).add("Environment", environment_config.env)
@@ -71,7 +63,7 @@ class BffSubscriptionsStack(Stack):
         code_path: Path,
         session_storage: SessionStorage,
         web_client: WebClient,
-    ) -> AuthenticationFunctions:
+    ) -> Function:
         env_slug = environment_config.env_slug
         cognito_domain = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/domain")
         cognito_issuer_url = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/issuer-url")
@@ -93,40 +85,20 @@ class BffSubscriptionsStack(Stack):
             retention=RetentionDays.ONE_MONTH,
             removal_policy=RemovalPolicy.DESTROY,
         )
-        function_defaults: dict[str, Any] = {
-            "runtime": Runtime.PYTHON_3_14,
-            "architecture": Architecture.ARM_64,
-            "code": Code.from_asset(str(code_path)),
+        authentication_function = Function(
+            self,
+            "AuthenticationFunction",
+            function_name=f"bff-subscriptions-authentication-function-{env_slug}",
+            handler="bff_subscriptions.lambdas.auth_function.handler",
+            runtime=Runtime.PYTHON_3_14,
+            architecture=Architecture.ARM_64,
+            code=Code.from_asset(str(code_path)),
             # 1769 MB is one full vCPU: less slows the cold start, more pays for a vCPU single-threaded Python never uses
-            "memory_size": 1769,
-            "timeout": Duration.seconds(10),
-            "logging_format": LoggingFormat.JSON,
-            "log_group": authentication_lambda_log_group,
-            "tracing": Tracing.ACTIVE,
-        }
-
-        authentication_login_function = Function(
-            self,
-            "AuthenticationLoginFunction",
-            function_name=f"bff-subscriptions-authentication-login-function-{env_slug}",
-            handler="bff_subscriptions.lambdas.login_function.handler",
-            environment={
-                "LOGIN_STATE_SECRET_ARN": session_storage.login_state_secret.secret_arn,
-                "COGNITO_DOMAIN": cognito_domain,
-                "COGNITO_CLIENT_ID": web_client.client.user_pool_client_id,
-                "COGNITO_REDIRECT_URI": redirect_uri,
-                "COGNITO_LOGOUT_URI": landing_url,
-                "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authentication",
-            },
-            **function_defaults,
-        )
-        session_storage.login_state_secret.grant_read(authentication_login_function)
-
-        authentication_callback_function = Function(
-            self,
-            "AuthenticationCallbackFunction",
-            function_name=f"bff-subscriptions-authentication-callback-function-{env_slug}",
-            handler="bff_subscriptions.lambdas.callback_function.handler",
+            memory_size=1769,
+            timeout=Duration.seconds(10),
+            logging_format=LoggingFormat.JSON,
+            log_group=authentication_lambda_log_group,
+            tracing=Tracing.ACTIVE,
             environment={
                 "SESSIONS_TABLE_NAME": session_storage.table.table_name,
                 "LOGIN_STATE_SECRET_ARN": session_storage.login_state_secret.secret_arn,
@@ -137,83 +109,23 @@ class BffSubscriptionsStack(Stack):
                 "COGNITO_CLIENT_ID": web_client.client.user_pool_client_id,
                 "COGNITO_CLIENT_SECRET_ARN": web_client.secret.secret_arn,
                 "COGNITO_REDIRECT_URI": redirect_uri,
+                "COGNITO_LOGOUT_URI": landing_url,
                 "IDENTITIES_TABLE_ARN": identities_table_arn,
                 "CREATE_IDENTITY_FUNCTION_ARN": create_identity_function_arn,
                 "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authentication",
             },
-            **function_defaults,
         )
-        session_storage.login_state_secret.grant_read(authentication_callback_function)
-        session_storage.key.grant(authentication_callback_function, "kms:Encrypt")
-        session_storage.table.grant(authentication_callback_function, "dynamodb:PutItem")
-        web_client.secret.grant_read(authentication_callback_function)
-        authentication_callback_function.add_to_role_policy(PolicyStatement(actions=["dynamodb:GetItem"], resources=[identities_table_arn]))
-        authentication_callback_function.add_to_role_policy(
-            PolicyStatement(actions=["lambda:InvokeFunction"], resources=[create_identity_function_arn])
-        )
-
-        authentication_session_function = Function(
-            self,
-            "AuthenticationSessionFunction",
-            function_name=f"bff-subscriptions-authentication-session-function-{env_slug}",
-            handler="bff_subscriptions.lambdas.session_function.handler",
-            environment={
-                "SESSIONS_TABLE_NAME": session_storage.table.table_name,
-                "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authentication",
-            },
-            **function_defaults,
-        )
-        session_storage.table.grant(authentication_session_function, "dynamodb:GetItem")
-
-        authentication_refresh_function = Function(
-            self,
-            "AuthenticationRefreshFunction",
-            function_name=f"bff-subscriptions-authentication-refresh-function-{env_slug}",
-            handler="bff_subscriptions.lambdas.refresh_function.handler",
-            environment={
-                "SESSIONS_TABLE_NAME": session_storage.table.table_name,
-                "SESSION_KEY_ARN": session_storage.key.key_arn,
-                "COGNITO_DOMAIN": cognito_domain,
-                "COGNITO_USER_POOL_ID": cognito_user_pool_id,
-                "COGNITO_CLIENT_ID": web_client.client.user_pool_client_id,
-                "COGNITO_CLIENT_SECRET_ARN": web_client.secret.secret_arn,
-                "COGNITO_REDIRECT_URI": redirect_uri,
-                "IDENTITIES_TABLE_ARN": identities_table_arn,
-                "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authentication",
-            },
-            **function_defaults,
-        )
-        session_storage.key.grant(authentication_refresh_function, "kms:Encrypt", "kms:Decrypt")
-        session_storage.table.grant(authentication_refresh_function, "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:DeleteItem")
-        web_client.secret.grant_read(authentication_refresh_function)
-        authentication_refresh_function.add_to_role_policy(
+        session_storage.login_state_secret.grant_read(authentication_function)
+        session_storage.key.grant(authentication_function, "kms:Encrypt", "kms:Decrypt")
+        session_storage.table.grant(authentication_function, "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:DeleteItem")
+        web_client.secret.grant_read(authentication_function)
+        authentication_function.add_to_role_policy(PolicyStatement(actions=["dynamodb:GetItem"], resources=[identities_table_arn]))
+        authentication_function.add_to_role_policy(
             PolicyStatement(actions=["dynamodb:Query"], resources=[f"{identities_table_arn}/index/byIdentityId"])
         )
+        authentication_function.add_to_role_policy(PolicyStatement(actions=["lambda:InvokeFunction"], resources=[create_identity_function_arn]))
 
-        authentication_logout_function = Function(
-            self,
-            "AuthenticationLogoutFunction",
-            function_name=f"bff-subscriptions-authentication-logout-function-{env_slug}",
-            handler="bff_subscriptions.lambdas.logout_function.handler",
-            environment={
-                "SESSIONS_TABLE_NAME": session_storage.table.table_name,
-                "COGNITO_DOMAIN": cognito_domain,
-                "COGNITO_CLIENT_ID": web_client.client.user_pool_client_id,
-                "COGNITO_REDIRECT_URI": redirect_uri,
-                "COGNITO_LOGOUT_URI": landing_url,
-                "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authentication",
-            },
-            **function_defaults,
-        )
-        session_storage.table.grant(authentication_logout_function, "dynamodb:DeleteItem")
-
-        return AuthenticationFunctions(
-            login=authentication_login_function,
-            callback=authentication_callback_function,
-            session=authentication_session_function,
-            refresh=authentication_refresh_function,
-            logout=authentication_logout_function,
-        )
+        return authentication_function
 
     def _add_authorization(
         self,

@@ -3,6 +3,7 @@ import pytest
 from bff_subscriptions.adapter.inbound.http.logout_controller import handle
 from bff_subscriptions.domain.port.inbound.logout_port import LogoutInputValue
 from tests.support.events import load_event
+from tests.support.responses import to_set_cookie_headers
 from tests.support.stubs import LogoutPortStub
 
 pytestmark = pytest.mark.unit
@@ -14,11 +15,12 @@ def test_logout_ends_the_session_and_redirects_to_cognito_logout() -> None:
     response = handle(load_event("unit", "logout"), port)
 
     assert port.received == [LogoutInputValue(session_id="session-1")]
-    assert response == {
-        "statusCode": 302,
-        "headers": {"Location": "https://auth.test/logout?client_id=client-1", "Cache-Control": "private, no-store"},
-        "cookies": ["__Host-avl-session=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax"],
-    }
+    assert (response.status_code, response.headers, response.body) == (
+        302,
+        {"Location": "https://auth.test/logout?client_id=client-1", "Cache-Control": "private, no-store"},
+        None,
+    )
+    assert to_set_cookie_headers(response) == ["__Host-avl-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"]
 
 
 def test_logout_without_session_cookie_still_redirects() -> None:
@@ -28,4 +30,4 @@ def test_logout_without_session_cookie_still_redirects() -> None:
 
     response = handle(event, port)
 
-    assert (response["statusCode"], port.received) == (302, [LogoutInputValue(session_id=None)])
+    assert (response.status_code, port.received) == (302, [LogoutInputValue(session_id=None)])

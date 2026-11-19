@@ -10,11 +10,11 @@ from tests.support.stacks import create_stacks
 pytestmark = pytest.mark.infra
 
 _ROUTES = {
-    "GET /auth/login": ("/auth/login", "PublishOutputFnGetAttAuthenticationLoginFunction437FA7C5ArnE5F483FD"),
-    "GET /auth/callback": ("/auth/callback", "PublishOutputFnGetAttAuthenticationCallbackFunction5609DFB2Arn5139F7FD"),
-    "GET /auth/session": ("/auth/session", "PublishOutputFnGetAttAuthenticationSessionFunction0FE287BBArn2DB534A8"),
-    "POST /auth/refresh": ("/auth/refresh", "PublishOutputFnGetAttAuthenticationRefreshFunctionFCC28868Arn011C6C3D"),
-    "POST /auth/logout": ("/auth/logout", "PublishOutputFnGetAttAuthenticationLogoutFunctionA1203699Arn0D57809A"),
+    "GET /auth/login": "/auth/login",
+    "GET /auth/callback": "/auth/callback",
+    "GET /auth/session": "/auth/session",
+    "POST /auth/refresh": "/auth/refresh",
+    "POST /auth/logout": "/auth/logout",
 }
 
 
@@ -23,6 +23,7 @@ def _bff_output(output_name: str) -> dict[str, Any]:
 
 
 _HTTP_API_ID = _bff_output("PublishOutputRefHttpApiF5A9A8A73B77AB98")
+_AUTHENTICATION_FUNCTION_ARN = _bff_output("PublishOutputFnGetAttAuthenticationFunction0FEDB908Arn96989D48")
 
 
 @pytest.fixture
@@ -30,9 +31,9 @@ def dev(tmp_path: Path) -> Template:
     return Template.from_stack(create_stacks(create_config(), tmp_path).auth_routes)
 
 
-def test_owns_the_five_authentication_routes_and_nothing_else(dev: Template) -> None:
+def test_owns_the_five_authentication_routes_their_shared_integration_and_nothing_else(dev: Template) -> None:
     dev.resource_count_is("AWS::ApiGatewayV2::Route", 5)
-    dev.resource_count_is("AWS::ApiGatewayV2::Integration", 5)
+    dev.resource_count_is("AWS::ApiGatewayV2::Integration", 1)
     dev.resource_count_is("AWS::Lambda::Permission", 5)
     dev.resource_count_is("AWS::Lambda::Function", 0)
     dev.resource_count_is("AWS::ApiGatewayV2::Authorizer", 0)
@@ -50,24 +51,36 @@ def test_routes_are_exactly_the_open_authentication_routes_of_the_bff_api(dev: T
     ]
 
 
-@pytest.mark.parametrize("route_key", list(_ROUTES))
-def test_route_proxies_to_its_function_and_may_invoke_only_it_on_its_path(dev: Template, route_key: str) -> None:
-    path, function_output = _ROUTES[route_key]
-    function_arn = _bff_output(function_output)
-    (route,) = dev.find_resources("AWS::ApiGatewayV2::Route", {"Properties": {"RouteKey": route_key}}).values()
-    integrations = dev.find_resources("AWS::ApiGatewayV2::Integration", {"Properties": {"IntegrationUri": function_arn}})
-    permissions = dev.find_resources("AWS::Lambda::Permission", {"Properties": {"FunctionName": function_arn}})
+def test_one_integration_proxies_to_the_authentication_function(dev: Template) -> None:
+    (integration,) = dev.find_resources("AWS::ApiGatewayV2::Integration").values()
 
-    ((integration_id, integration),) = integrations.items()
+    assert integration["Properties"] == {
+        "ApiId": _HTTP_API_ID,
+        "IntegrationType": "AWS_PROXY",
+        "IntegrationUri": _AUTHENTICATION_FUNCTION_ARN,
+        "PayloadFormatVersion": "2.0",
+    }
+
+
+@pytest.mark.parametrize("route_key", list(_ROUTES))
+def test_route_targets_the_shared_integration(dev: Template, route_key: str) -> None:
+    (integration_id,) = dev.find_resources("AWS::ApiGatewayV2::Integration")
+    (route,) = dev.find_resources("AWS::ApiGatewayV2::Route", {"Properties": {"RouteKey": route_key}}).values()
+
     assert route["Properties"]["Target"] == {"Fn::Join": ["", ["integrations/", {"Ref": integration_id}]]}
-    assert (integration["Properties"]["IntegrationType"], integration["Properties"]["PayloadFormatVersion"]) == ("AWS_PROXY", "2.0")
-    assert [permission["Properties"] for permission in permissions.values()] == [
+
+
+def test_api_may_invoke_the_authentication_function_only_on_the_five_paths(dev: Template) -> None:
+    permissions = [permission["Properties"] for permission in dev.find_resources("AWS::Lambda::Permission").values()]
+
+    assert sorted(permissions, key=lambda permission: str(permission["SourceArn"])) == [
         {
             "Action": "lambda:InvokeFunction",
-            "FunctionName": function_arn,
+            "FunctionName": _AUTHENTICATION_FUNCTION_ARN,
             "Principal": "apigateway.amazonaws.com",
             "SourceArn": {"Fn::Join": ["", ["arn:aws:execute-api:eu-west-1:111111111111:", _HTTP_API_ID, f"/*/*{path}"]]},
         }
+        for path in sorted(_ROUTES.values())
     ]
 
 
@@ -75,18 +88,14 @@ def test_logical_ids_never_change(dev: Template) -> None:
     # Renaming a construct ID makes CloudFormation replace the resource
     assert set(dev.to_json()["Resources"]) == {
         "AuthenticationCallbackRoute157A90CE",
-        "AuthenticationCallbackRouteAuthenticationCallbackIntegration1E7B7194",
-        "AuthenticationCallbackRouteAuthenticationCallbackIntegrationPermission0E3B6C35",
+        "AuthenticationCallbackRouteAuthenticationIntegrationPermission559C9DDB",
         "AuthenticationLoginRoute6CA7E413",
-        "AuthenticationLoginRouteAuthenticationLoginIntegration765F7D57",
-        "AuthenticationLoginRouteAuthenticationLoginIntegrationPermissionC677AA81",
-        "AuthenticationLogoutRouteAuthenticationLogoutIntegration67E2406B",
-        "AuthenticationLogoutRouteAuthenticationLogoutIntegrationPermission75187787",
+        "AuthenticationLoginRouteAuthenticationIntegration804C9B07",
+        "AuthenticationLoginRouteAuthenticationIntegrationPermission094BAD78",
+        "AuthenticationLogoutRouteAuthenticationIntegrationPermissionFBEC01B9",
         "AuthenticationLogoutRouteBC69F583",
         "AuthenticationRefreshRoute2A88F02D",
-        "AuthenticationRefreshRouteAuthenticationRefreshIntegration88BDFB54",
-        "AuthenticationRefreshRouteAuthenticationRefreshIntegrationPermission9F4B34EC",
+        "AuthenticationRefreshRouteAuthenticationIntegrationPermissionF26C6BEF",
         "AuthenticationSessionRoute3FC45FD7",
-        "AuthenticationSessionRouteAuthenticationSessionIntegrationCC188D8B",
-        "AuthenticationSessionRouteAuthenticationSessionIntegrationPermission20A32E08",
+        "AuthenticationSessionRouteAuthenticationIntegrationPermission9E13B95E",
     }

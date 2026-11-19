@@ -19,7 +19,8 @@ _TAG_LIST = [
     {"Key": "Project", "Value": "cdk-bff-subscriptions"},
 ]
 _TAG_MAP = {"Environment": "DEVELOPMENT", "ManagedBy": "cdk", "Project": "cdk-bff-subscriptions"}
-_FUNCTIONS = ("login", "callback", "session", "refresh", "logout")
+_AUTHENTICATION = "bff-subscriptions-authentication-function-development"
+_AUTHORIZATION = "bff-subscriptions-authorization-session-function-development"
 _XRAY = {"Action": ["xray:PutTelemetryRecords", "xray:PutTraceSegments"], "Effect": "Allow", "Resource": "*"}
 
 
@@ -39,17 +40,16 @@ def _synth(config: EnvironmentConfig, code_path: Path) -> Template:
     return Template.from_stack(create_stacks(config, code_path).bff)
 
 
-def _function(template: Template, name: str, area: str = "authentication") -> Mapping[str, Any]:
-    function_name = f"bff-subscriptions-{area}-{name}-function-development"
+def _function(template: Template, function_name: str) -> Mapping[str, Any]:
     functions = template.find_resources("AWS::Lambda::Function", {"Properties": {"FunctionName": function_name}})
     assert len(functions) == 1, f"expected exactly one function named {function_name}"
     return next(iter(functions.values()))
 
 
-def _statements(template: Template, name: str, area: str = "authentication") -> list[dict[str, Any]]:
-    role = _function(template, name, area)["Properties"]["Role"]["Fn::GetAtt"][0]
+def _statements(template: Template, function_name: str) -> list[dict[str, Any]]:
+    role = _function(template, function_name)["Properties"]["Role"]["Fn::GetAtt"][0]
     policies = [policy for policy in template.find_resources("AWS::IAM::Policy").values() if policy["Properties"]["Roles"] == [{"Ref": role}]]
-    assert len(policies) == 1, f"expected exactly one policy on the role of {name}"
+    assert len(policies) == 1, f"expected exactly one policy on the role of {function_name}"
     statements: list[dict[str, Any]] = policies[0]["Properties"]["PolicyDocument"]["Statement"]
     return statements
 
@@ -78,7 +78,7 @@ def prod(tmp_path: Path) -> Template:
     return _synth(create_config(env="PRODUCTION"), tmp_path)
 
 
-def test_owns_the_api_its_url_its_authorizer_six_functions_and_their_alarms_but_no_route_or_stage(dev: Template) -> None:
+def test_owns_the_api_its_url_its_authorizer_two_functions_and_their_alarms_but_no_route_or_stage(dev: Template) -> None:
     dev.resource_count_is("AWS::ApiGatewayV2::Api", 1)
     dev.resource_count_is("AWS::ApiGatewayV2::Stage", 0)
     dev.resource_count_is("AWS::ApiGatewayV2::Authorizer", 1)
@@ -86,9 +86,9 @@ def test_owns_the_api_its_url_its_authorizer_six_functions_and_their_alarms_but_
     dev.resource_count_is("AWS::ApiGatewayV2::Integration", 0)
     dev.resource_count_is("AWS::Lambda::Permission", 1)
     dev.resource_count_is("AWS::SSM::Parameter", 1)
-    dev.resource_count_is("AWS::Lambda::Function", 6)
-    dev.resource_count_is("AWS::IAM::Role", 6)
-    dev.resource_count_is("AWS::IAM::Policy", 6)
+    dev.resource_count_is("AWS::Lambda::Function", 2)
+    dev.resource_count_is("AWS::IAM::Role", 2)
+    dev.resource_count_is("AWS::IAM::Policy", 2)
     dev.resource_count_is("AWS::Logs::LogGroup", 2)
     dev.resource_count_is("AWS::SNS::Topic", 1)
     dev.resource_count_is("AWS::CloudWatch::Alarm", 3)
@@ -161,12 +161,11 @@ def test_only_the_session_authorizer_of_this_api_can_invoke_the_authorizer_funct
     ]
 
 
-@pytest.mark.parametrize("name", _FUNCTIONS)
-def test_function_runs_the_artifact_on_python_314_arm64(dev: Template, name: str) -> None:
-    properties = _function(dev, name)["Properties"]
+def test_authentication_function_runs_the_artifact_on_python_314_arm64(dev: Template) -> None:
+    properties = _function(dev, _AUTHENTICATION)["Properties"]
 
     assert (properties["Handler"], properties["Runtime"], properties["Architectures"]) == (
-        f"bff_subscriptions.lambdas.{name}_function.handler",
+        "bff_subscriptions.lambdas.auth_function.handler",
         "python3.14",
         ["arm64"],
     )
@@ -175,7 +174,7 @@ def test_function_runs_the_artifact_on_python_314_arm64(dev: Template, name: str
 
 
 def test_authorizer_function_runs_the_artifact_on_python_314_arm64_within_the_api_gateway_limit(dev: Template) -> None:
-    properties = _function(dev, "session", "authorization")["Properties"]
+    properties = _function(dev, _AUTHORIZATION)["Properties"]
 
     assert (properties["Handler"], properties["Runtime"], properties["Architectures"]) == (
         "bff_subscriptions.lambdas.session_authorizer_function.handler",
@@ -200,69 +199,32 @@ def test_lambda_log_group_keeps_a_month_and_goes_with_the_stack(dev: Template, a
     )
 
 
-def test_each_function_gets_exactly_its_environment(dev: Template) -> None:
-    domain = _ssm(dev, "/avila-labs/development/cdk-platform-infra/cognito/domain")
-    issuer = _ssm(dev, "/avila-labs/development/cdk-platform-infra/cognito/issuer-url")
-    user_pool_id = _ssm(dev, "/avila-labs/development/cdk-platform-infra/cognito/user-pool-id")
+def test_authentication_function_gets_exactly_the_environment_of_its_five_routes(dev: Template) -> None:
     zone_name = _ssm(dev, "/avila-labs/development/cdk-platform-infra/dns/zone-name")
-    identities_arn = _ssm(dev, "/avila-labs/development/cdk-modulith-core/identity/identities-table-arn")
-    create_identity_arn = _ssm(dev, "/avila-labs/development/cdk-modulith-core/identity/create-identity-function-arn")
-    redirect_uri = {"Fn::Join": ["", ["https://app.", zone_name, "/api/auth/callback"]]}
-    landing_url = {"Fn::Join": ["", ["https://", zone_name]]}
-    service = {"POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authentication"}
 
-    environments = {name: _function(dev, name)["Properties"]["Environment"]["Variables"] for name in _FUNCTIONS}
+    environment = _function(dev, _AUTHENTICATION)["Properties"]["Environment"]["Variables"]
 
-    assert environments == {
-        "login": {
-            "LOGIN_STATE_SECRET_ARN": _LOGIN_STATE_SECRET_ARN,
-            "COGNITO_DOMAIN": domain,
-            "COGNITO_CLIENT_ID": _COGNITO_CLIENT_ID,
-            "COGNITO_REDIRECT_URI": redirect_uri,
-            "COGNITO_LOGOUT_URI": landing_url,
-        }
-        | service,
-        "callback": {
-            "SESSIONS_TABLE_NAME": _SESSIONS_TABLE_NAME,
-            "LOGIN_STATE_SECRET_ARN": _LOGIN_STATE_SECRET_ARN,
-            "SESSION_KEY_ARN": _SESSION_KEY_ARN,
-            "COGNITO_DOMAIN": domain,
-            "COGNITO_ISSUER_URL": issuer,
-            "COGNITO_USER_POOL_ID": user_pool_id,
-            "COGNITO_CLIENT_ID": _COGNITO_CLIENT_ID,
-            "COGNITO_CLIENT_SECRET_ARN": _CLIENT_SECRET_ARN,
-            "COGNITO_REDIRECT_URI": redirect_uri,
-            "IDENTITIES_TABLE_ARN": identities_arn,
-            "CREATE_IDENTITY_FUNCTION_ARN": create_identity_arn,
-        }
-        | service,
-        "session": {"SESSIONS_TABLE_NAME": _SESSIONS_TABLE_NAME} | service,
-        "refresh": {
-            "SESSIONS_TABLE_NAME": _SESSIONS_TABLE_NAME,
-            "SESSION_KEY_ARN": _SESSION_KEY_ARN,
-            "COGNITO_DOMAIN": domain,
-            "COGNITO_USER_POOL_ID": user_pool_id,
-            "COGNITO_CLIENT_ID": _COGNITO_CLIENT_ID,
-            "COGNITO_CLIENT_SECRET_ARN": _CLIENT_SECRET_ARN,
-            "COGNITO_REDIRECT_URI": redirect_uri,
-            "IDENTITIES_TABLE_ARN": identities_arn,
-        }
-        | service,
-        "logout": {
-            "SESSIONS_TABLE_NAME": _SESSIONS_TABLE_NAME,
-            "COGNITO_DOMAIN": domain,
-            "COGNITO_CLIENT_ID": _COGNITO_CLIENT_ID,
-            "COGNITO_REDIRECT_URI": redirect_uri,
-            "COGNITO_LOGOUT_URI": landing_url,
-        }
-        | service,
+    assert environment == {
+        "SESSIONS_TABLE_NAME": _SESSIONS_TABLE_NAME,
+        "LOGIN_STATE_SECRET_ARN": _LOGIN_STATE_SECRET_ARN,
+        "SESSION_KEY_ARN": _SESSION_KEY_ARN,
+        "COGNITO_DOMAIN": _ssm(dev, "/avila-labs/development/cdk-platform-infra/cognito/domain"),
+        "COGNITO_ISSUER_URL": _ssm(dev, "/avila-labs/development/cdk-platform-infra/cognito/issuer-url"),
+        "COGNITO_USER_POOL_ID": _ssm(dev, "/avila-labs/development/cdk-platform-infra/cognito/user-pool-id"),
+        "COGNITO_CLIENT_ID": _COGNITO_CLIENT_ID,
+        "COGNITO_CLIENT_SECRET_ARN": _CLIENT_SECRET_ARN,
+        "COGNITO_REDIRECT_URI": {"Fn::Join": ["", ["https://app.", zone_name, "/api/auth/callback"]]},
+        "COGNITO_LOGOUT_URI": {"Fn::Join": ["", ["https://", zone_name]]},
+        "IDENTITIES_TABLE_ARN": _ssm(dev, "/avila-labs/development/cdk-modulith-core/identity/identities-table-arn"),
+        "CREATE_IDENTITY_FUNCTION_ARN": _ssm(dev, "/avila-labs/development/cdk-modulith-core/identity/create-identity-function-arn"),
+        "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authentication",
     }
 
 
 def test_authorizer_function_gets_exactly_its_environment(dev: Template) -> None:
     zone_name = _ssm(dev, "/avila-labs/development/cdk-platform-infra/dns/zone-name")
 
-    environment = _function(dev, "session", "authorization")["Properties"]["Environment"]["Variables"]
+    environment = _function(dev, _AUTHORIZATION)["Properties"]["Environment"]["Variables"]
 
     assert environment == {
         "SESSIONS_TABLE_NAME": _SESSIONS_TABLE_NAME,
@@ -280,7 +242,7 @@ def test_authorizer_function_gets_exactly_its_environment(dev: Template) -> None
 def test_authorizer_function_can_revalidate_and_rewrite_sessions_and_nothing_else(dev: Template) -> None:
     identities_arn = _ssm(dev, "/avila-labs/development/cdk-modulith-core/identity/identities-table-arn")
 
-    assert _statements(dev, "session", "authorization") == [
+    assert _statements(dev, _AUTHORIZATION) == [
         _XRAY,
         _allow("kms:Decrypt", _SESSION_KEY_ARN),
         _allow(["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem"], _SESSIONS_TABLE_ARN),
@@ -289,42 +251,29 @@ def test_authorizer_function_can_revalidate_and_rewrite_sessions_and_nothing_els
     ]
 
 
-def test_each_function_can_do_exactly_its_use_case_on_its_own_resources(dev: Template) -> None:
+def test_authentication_function_can_do_exactly_its_five_use_cases_on_their_resources(dev: Template) -> None:
     identities_arn = _ssm(dev, "/avila-labs/development/cdk-modulith-core/identity/identities-table-arn")
     create_identity_arn = _ssm(dev, "/avila-labs/development/cdk-modulith-core/identity/create-identity-function-arn")
 
-    statements = {name: _statements(dev, name) for name in _FUNCTIONS}
-
-    assert statements == {
-        "login": [_XRAY, _allow(["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"], _LOGIN_STATE_SECRET_ARN)],
-        "callback": [
-            _XRAY,
-            _allow(["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"], [_CLIENT_SECRET_ARN, _LOGIN_STATE_SECRET_ARN]),
-            _allow("kms:Encrypt", _SESSION_KEY_ARN),
-            _allow("dynamodb:PutItem", _SESSIONS_TABLE_ARN),
-            _allow("dynamodb:GetItem", identities_arn),
-            _allow("lambda:InvokeFunction", create_identity_arn),
-        ],
-        "session": [_XRAY, _allow("dynamodb:GetItem", _SESSIONS_TABLE_ARN)],
-        "refresh": [
-            _XRAY,
-            _allow(["kms:Decrypt", "kms:Encrypt"], _SESSION_KEY_ARN),
-            _allow(["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem"], _SESSIONS_TABLE_ARN),
-            _allow(["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"], _CLIENT_SECRET_ARN),
-            _allow("dynamodb:Query", {"Fn::Join": ["", [identities_arn, "/index/byIdentityId"]]}),
-        ],
-        "logout": [_XRAY, _allow("dynamodb:DeleteItem", _SESSIONS_TABLE_ARN)],
-    }
+    assert _statements(dev, _AUTHENTICATION) == [
+        _XRAY,
+        _allow(["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"], [_CLIENT_SECRET_ARN, _LOGIN_STATE_SECRET_ARN]),
+        _allow(["kms:Decrypt", "kms:Encrypt"], _SESSION_KEY_ARN),
+        _allow(["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem"], _SESSIONS_TABLE_ARN),
+        _allow("dynamodb:GetItem", identities_arn),
+        _allow("dynamodb:Query", {"Fn::Join": ["", [identities_arn, "/index/byIdentityId"]]}),
+        _allow("lambda:InvokeFunction", create_identity_arn),
+    ]
 
 
 def test_no_statement_grants_a_wildcard(dev: Template) -> None:
-    statements = [statement for name in _FUNCTIONS for statement in _statements(dev, name)] + _statements(dev, "session", "authorization")
+    statements = _statements(dev, _AUTHENTICATION) + _statements(dev, _AUTHORIZATION)
     assert statements, "no statement found: the wildcard check would be vacuous"
 
     wildcards = [statement for statement in statements if "*" in json.dumps(statement["Action"]) or "*" in json.dumps(statement["Resource"])]
 
     # X-Ray has no resource-level permissions: its two actions are the only wildcard allowed, once per function
-    assert wildcards == [_XRAY] * 6
+    assert wildcards == [_XRAY] * 2
 
 
 def test_every_function_is_traced(dev: Template) -> None:
@@ -444,22 +393,10 @@ def test_logical_ids_never_change(dev: Template) -> None:
         "AlarmTopicD01E77F9",
         "ApiServerErrorAlarm0098B6E3",
         "ApiUrlParameterF80EB5D4",
-        "AuthenticationCallbackFunction5609DFB2",
-        "AuthenticationCallbackFunctionServiceRole61723CF9",
-        "AuthenticationCallbackFunctionServiceRoleDefaultPolicy37086A98",
+        "AuthenticationFunction0FEDB908",
+        "AuthenticationFunctionServiceRoleD35B6451",
+        "AuthenticationFunctionServiceRoleDefaultPolicyF1F5216B",
         "AuthenticationLambdaLogGroup19222ECD",
-        "AuthenticationLoginFunction437FA7C5",
-        "AuthenticationLoginFunctionServiceRole94D9E728",
-        "AuthenticationLoginFunctionServiceRoleDefaultPolicy5E3D4A3F",
-        "AuthenticationLogoutFunctionA1203699",
-        "AuthenticationLogoutFunctionServiceRoleCD61B4D8",
-        "AuthenticationLogoutFunctionServiceRoleDefaultPolicy9FA1134D",
-        "AuthenticationRefreshFunctionFCC28868",
-        "AuthenticationRefreshFunctionServiceRole6AE29D0E",
-        "AuthenticationRefreshFunctionServiceRoleDefaultPolicy67A50C9C",
-        "AuthenticationSessionFunction0FE287BB",
-        "AuthenticationSessionFunctionServiceRole16CB85D6",
-        "AuthenticationSessionFunctionServiceRoleDefaultPolicyDAEECFC3",
         "AuthorizationLambdaLogGroupA5EAC65C",
         "AuthorizationSessionFunction2E99C15E",
         "AuthorizationSessionFunctionServiceRoleA18AED51",
