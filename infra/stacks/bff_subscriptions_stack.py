@@ -278,7 +278,7 @@ class BffSubscriptionsStack(Stack):
             type=HttpAuthorizerType.LAMBDA,
             authorizer_name="session",
             authorizer_uri=f"arn:{self.partition}:apigateway:{self.region}:lambda:path/2015-03-31/functions/{authorization_session_function.function_arn}/invocations",
-            identity_source=["$request.header.cookie", "$context.routeKey"],
+            identity_source=["$request.header.cookie"],
             enable_simple_responses=True,
             results_cache_ttl=Duration.minutes(5),
         )

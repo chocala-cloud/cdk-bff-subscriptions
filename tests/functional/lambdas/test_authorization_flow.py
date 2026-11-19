@@ -116,8 +116,8 @@ def _start_session(platform: Platform, *, person_id: str | None, age: timedelta)
     platform.sessions.create(session)
 
 
-def _authorize() -> dict[str, Any]:
-    response: dict[str, Any] = session_authorizer_function.handler(load_authorizer_event("functional", "session"), create_lambda_context())
+def _authorize(event_name: str = "session") -> dict[str, Any]:
+    response: dict[str, Any] = session_authorizer_function.handler(load_authorizer_event("functional", event_name), create_lambda_context())
     return response
 
 
@@ -126,6 +126,15 @@ def test_a_fresh_session_is_authorized_without_cognito(platform: Platform) -> No
 
     assert _authorize() == {"isAuthorized": True, "context": {"identityId": "identity-ana"}}
     assert platform.cognito.refreshed == []
+
+
+def test_a_session_gets_the_same_answer_on_every_guarded_route(platform: Platform) -> None:
+    _start_session(platform, person_id="person-ana", age=timedelta(minutes=5))
+
+    answers = [_authorize(event_name) for event_name in ("session", "session_identities_me")]
+
+    allowed = {"isAuthorized": True, "context": {"identityId": "identity-ana", "personId": "person-ana"}}
+    assert answers == [allowed, allowed]
 
 
 def test_an_hour_old_session_is_revalidated_and_picks_up_the_person(platform: Platform) -> None:

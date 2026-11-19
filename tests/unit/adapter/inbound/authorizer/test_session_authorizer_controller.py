@@ -30,6 +30,16 @@ def test_session_without_a_person_leaves_the_person_out_of_the_context() -> None
     assert response == {"isAuthorized": True, "context": {"identityId": "identity-leo"}}
 
 
+def test_session_gets_the_same_answer_on_every_route() -> None:
+    port = AuthorizeSessionPortStub()
+
+    responses = [handle(load_authorizer_event("unit", name), port) for name in ("session", "session_identities_me")]
+
+    allowed = {"isAuthorized": True, "context": {"identityId": "identity-ana", "personId": "person-ana"}}
+    assert responses == [allowed, allowed]
+    assert port.received == [AuthorizeSessionInputValue(session_id="session-1")] * 2
+
+
 def test_request_without_session_cookie_is_unauthorized_before_the_port() -> None:
     event = load_authorizer_event("unit", "session")
     del event["cookies"]

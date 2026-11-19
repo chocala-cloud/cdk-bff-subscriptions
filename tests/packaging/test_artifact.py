@@ -157,6 +157,6 @@ def test_callback_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None
 
 @pytest.mark.parametrize("lambda_runtime", ["bff_subscriptions.lambdas.session_authorizer_function.handler"], indirect=True)
 def test_session_authorizer_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None:
-    event = json.loads((_EVENTS / "api_gateway_authorizer_v2_session_without_cookie.json").read_text())
+    event = json.loads((_EVENTS / "api_gateway_authorizer_v2_session_without_session_cookie.json").read_text())
 
     assert _invoke(lambda_runtime, event) == {"errorMessage": "Unauthorized"}
