@@ -1,13 +1,14 @@
 from typing import Any
 
 from aws_cdk import Stack, Tags
-from aws_cdk.aws_apigatewayv2 import HttpMethod, HttpRoute, HttpRouteKey, IHttpApi
+from aws_cdk.aws_apigatewayv2 import HttpMethod, HttpRouteKey, IHttpApi
 from aws_cdk.aws_apigatewayv2_integrations import HttpLambdaIntegration
 from aws_cdk.aws_lambda import IFunction
 from constructs import Construct
 
 from infra.config.environment import EnvironmentConfig
 from infra.stacks.bff_subscriptions_stage_stack import RouteThrottle
+from infra.web_api_route import WebApiRoute
 
 
 class BffSubscriptionsAuthRoutesStack(Stack):
@@ -27,35 +28,35 @@ class BffSubscriptionsAuthRoutesStack(Stack):
 
         authentication_integration = HttpLambdaIntegration("AuthenticationIntegration", authentication_function)
 
-        HttpRoute(
+        WebApiRoute(
             self,
             "AuthenticationLoginRoute",
             http_api=http_api,
             route_key=HttpRouteKey.with_("/auth/login", HttpMethod.GET),
             integration=authentication_integration,
         )
-        HttpRoute(
+        WebApiRoute(
             self,
             "AuthenticationCallbackRoute",
             http_api=http_api,
             route_key=HttpRouteKey.with_("/auth/callback", HttpMethod.GET),
             integration=authentication_integration,
         )
-        HttpRoute(
+        WebApiRoute(
             self,
             "AuthenticationSessionRoute",
             http_api=http_api,
             route_key=HttpRouteKey.with_("/auth/session", HttpMethod.GET),
             integration=authentication_integration,
         )
-        HttpRoute(
+        WebApiRoute(
             self,
             "AuthenticationRefreshRoute",
             http_api=http_api,
             route_key=HttpRouteKey.with_("/auth/refresh", HttpMethod.POST),
             integration=authentication_integration,
         )
-        HttpRoute(
+        WebApiRoute(
             self,
             "AuthenticationLogoutRoute",
             http_api=http_api,

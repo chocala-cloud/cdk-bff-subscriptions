@@ -1,13 +1,14 @@
 from typing import Any
 
 from aws_cdk import Stack, Tags
-from aws_cdk.aws_apigatewayv2 import HttpAuthorizer, HttpMethod, HttpRoute, HttpRouteKey, IHttpApi, IHttpAuthorizer
+from aws_cdk.aws_apigatewayv2 import HttpAuthorizer, HttpMethod, HttpRouteKey, IHttpApi, IHttpAuthorizer
 from aws_cdk.aws_apigatewayv2_integrations import HttpLambdaIntegration
 from aws_cdk.aws_lambda import Function
 from aws_cdk.aws_ssm import StringParameter
 from constructs import Construct
 
 from infra.config.environment import EnvironmentConfig
+from infra.web_api_route import WebApiRoute
 
 
 class BffSubscriptionsIdentityRoutesStack(Stack):
@@ -35,7 +36,7 @@ class BffSubscriptionsIdentityRoutesStack(Stack):
         get_identity_function = Function.from_function_attributes(
             self, "GetIdentityFunction", function_arn=get_identity_function_arn, same_environment=True
         )
-        HttpRoute(
+        WebApiRoute(
             self,
             "GetIdentityRoute",
             http_api=http_api,

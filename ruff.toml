@@ -13,6 +13,7 @@ extend-select = ["PLR1702", "E501"]
 "tests/**" = ["S101", "S106", "PLR2004"]
 "tests/support/factory/*" = ["PLR0913"]
 "infra/stacks/*" = ["PLR0913"]
+"infra/web_api_route.py" = ["PLR0913"]
 "tests/packaging/*" = ["S603"]
 
 [lint.mccabe]

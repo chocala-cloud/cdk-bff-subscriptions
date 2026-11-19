@@ -56,7 +56,7 @@ diff-prod:
 deploy-prod:
 	$(CDK) deploy 'BffSubscriptions*-production' --profile $(PROD_PROFILE)
 
-# ROUTES names one routes stack (Auth, Identity, Person...); --exclusively leaves the stacks it reads from alone,
+# ROUTES names one routes stack (Auth, Identity...); --exclusively leaves the stacks it reads from alone,
 # and the stage goes too because it holds the route settings
 diff-routes-dev:
 	$(CDK) diff 'BffSubscriptions$(ROUTES)Routes-development' 'BffSubscriptionsStage-development' --profile $(DEV_PROFILE)
