@@ -204,11 +204,11 @@ def test_each_function_gets_exactly_its_environment(dev: Template) -> None:
     domain = _ssm(dev, "/avila-labs/development/cdk-platform-infra/cognito/domain")
     issuer = _ssm(dev, "/avila-labs/development/cdk-platform-infra/cognito/issuer-url")
     user_pool_id = _ssm(dev, "/avila-labs/development/cdk-platform-infra/cognito/user-pool-id")
-    landing_url = _ssm(dev, "/avila-labs/development/web-subscriptions/chocala-web-landing-development/url")
-    app_url = _ssm(dev, "/avila-labs/development/web-subscriptions/chocala-web-subscriptions-development/url")
+    zone_name = _ssm(dev, "/avila-labs/development/cdk-platform-infra/dns/zone-name")
     identities_arn = _ssm(dev, "/avila-labs/development/cdk-modulith-core/identity/identities-table-arn")
     create_identity_arn = _ssm(dev, "/avila-labs/development/cdk-modulith-core/identity/create-identity-function-arn")
-    redirect_uri = {"Fn::Join": ["", [app_url, "/api/auth/callback"]]}
+    redirect_uri = {"Fn::Join": ["", ["https://app.", zone_name, "/api/auth/callback"]]}
+    landing_url = {"Fn::Join": ["", ["https://", zone_name]]}
     service = {"POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authentication"}
 
     environments = {name: _function(dev, name)["Properties"]["Environment"]["Variables"] for name in _FUNCTIONS}
@@ -260,7 +260,7 @@ def test_each_function_gets_exactly_its_environment(dev: Template) -> None:
 
 
 def test_authorizer_function_gets_exactly_its_environment(dev: Template) -> None:
-    app_url = _ssm(dev, "/avila-labs/development/web-subscriptions/chocala-web-subscriptions-development/url")
+    zone_name = _ssm(dev, "/avila-labs/development/cdk-platform-infra/dns/zone-name")
 
     environment = _function(dev, "session", "authorization")["Properties"]["Environment"]["Variables"]
 
@@ -271,7 +271,7 @@ def test_authorizer_function_gets_exactly_its_environment(dev: Template) -> None
         "COGNITO_USER_POOL_ID": _ssm(dev, "/avila-labs/development/cdk-platform-infra/cognito/user-pool-id"),
         "COGNITO_CLIENT_ID": _COGNITO_CLIENT_ID,
         "COGNITO_CLIENT_SECRET_ARN": _CLIENT_SECRET_ARN,
-        "COGNITO_REDIRECT_URI": {"Fn::Join": ["", [app_url, "/api/auth/callback"]]},
+        "COGNITO_REDIRECT_URI": {"Fn::Join": ["", ["https://app.", zone_name, "/api/auth/callback"]]},
         "IDENTITIES_TABLE_ARN": _ssm(dev, "/avila-labs/development/cdk-modulith-core/identity/identities-table-arn"),
         "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authorization",
     }
@@ -412,8 +412,7 @@ def test_production_reads_only_production_parameters(prod: Template) -> None:
         "/avila-labs/production/cdk-platform-infra/cognito/domain",
         "/avila-labs/production/cdk-platform-infra/cognito/issuer-url",
         "/avila-labs/production/cdk-platform-infra/cognito/user-pool-id",
-        "/avila-labs/production/web-subscriptions/chocala-web-subscriptions-production/url",
-        "/avila-labs/production/web-subscriptions/chocala-web-landing-production/url",
+        "/avila-labs/production/cdk-platform-infra/dns/zone-name",
         "/avila-labs/production/cdk-modulith-core/identity/identities-table-arn",
         "/avila-labs/production/cdk-modulith-core/identity/create-identity-function-arn",
     }

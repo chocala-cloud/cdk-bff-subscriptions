@@ -154,15 +154,23 @@ def test_web_client_belongs_to_the_platform_user_pool(dev: Template) -> None:
     dev.has_resource_properties("AWS::Cognito::UserPoolClient", {"UserPoolId": {"Ref": user_pool_id}})
 
 
-def test_web_client_returns_to_the_app_callback_and_logs_out_to_the_landing(dev: Template) -> None:
-    app_url = _ssm_parameter(dev, "/avila-labs/development/web-subscriptions/chocala-web-subscriptions-development/url")
-    landing_url = _ssm_parameter(dev, "/avila-labs/development/web-subscriptions/chocala-web-landing-development/url")
+@pytest.mark.parametrize(
+    ("env", "zone_name_path"),
+    [
+        ("DEVELOPMENT", "/avila-labs/development/cdk-platform-infra/dns/zone-name"),
+        ("PRODUCTION", "/avila-labs/production/cdk-platform-infra/dns/zone-name"),
+    ],
+    ids=["development", "production"],
+)
+def test_web_client_returns_to_the_app_callback_and_logs_out_to_the_landing(env: EnvironmentName, zone_name_path: str) -> None:
+    template = _synth(create_config(env=env))
+    zone_name = _ssm_parameter(template, zone_name_path)
 
-    dev.has_resource_properties(
+    template.has_resource_properties(
         "AWS::Cognito::UserPoolClient",
         {
-            "CallbackURLs": [{"Fn::Join": ["", [{"Ref": app_url}, "/api/auth/callback"]]}],
-            "LogoutURLs": [{"Ref": landing_url}],
+            "CallbackURLs": [{"Fn::Join": ["", ["https://app.", {"Ref": zone_name}, "/api/auth/callback"]]}],
+            "LogoutURLs": [{"Fn::Join": ["", ["https://", {"Ref": zone_name}]]}],
         },
     )
 
@@ -225,16 +233,14 @@ def test_managed_login_colors_are_rgba_hex(dev: Template) -> None:
             "DEVELOPMENT",
             {
                 "/avila-labs/development/cdk-platform-infra/cognito/user-pool-id",
-                "/avila-labs/development/web-subscriptions/chocala-web-subscriptions-development/url",
-                "/avila-labs/development/web-subscriptions/chocala-web-landing-development/url",
+                "/avila-labs/development/cdk-platform-infra/dns/zone-name",
             },
         ),
         (
             "PRODUCTION",
             {
                 "/avila-labs/production/cdk-platform-infra/cognito/user-pool-id",
-                "/avila-labs/production/web-subscriptions/chocala-web-subscriptions-production/url",
-                "/avila-labs/production/web-subscriptions/chocala-web-landing-production/url",
+                "/avila-labs/production/cdk-platform-infra/dns/zone-name",
             },
         ),
     ],
