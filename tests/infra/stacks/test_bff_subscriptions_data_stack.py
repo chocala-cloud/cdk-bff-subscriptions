@@ -89,7 +89,7 @@ def test_every_replica_is_protected_from_deletion(dev: Template) -> None:
     assert [replica["DeletionProtectionEnabled"] for replica in _replicas(dev)] == [True]
 
 
-@pytest.mark.parametrize("resource_type", ["AWS::DynamoDB::GlobalTable", "AWS::KMS::Key"])
+@pytest.mark.parametrize("resource_type", ["AWS::DynamoDB::GlobalTable", "AWS::KMS::Key", "AWS::Cognito::UserPoolClient"])
 def test_stateful_resources_are_retained(dev: Template, resource_type: str) -> None:
     resources = dev.find_resources(resource_type)
     assert resources, f"no {resource_type} in the template: the retention check would be vacuous"

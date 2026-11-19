@@ -60,6 +60,16 @@ Secrets Manager: `avila-labs/<env-slug>/cdk-bff-subscriptions/cognito/client-sec
 | `make deploy-routes-dev ROUTES=Auth` | deploys only that routes stack and the stage (`--exclusively`); the `-prod` twins are run by the owner only |
 | `make deploy-github-stack-dev`       | deploys the GitHub Actions roles; `make deploy-github-stack-prod` too, both run by the owner only           |
 
+## Retained resources
+
+`cdk destroy` leaves the web Cognito client behind (`RemovalPolicy.RETAIN`). After destroying
+`BffSubscriptionsData-<env-slug>` on purpose, delete it by hand:
+
+```sh
+aws cognito-idp delete-user-pool-client --profile avila-labs-<dev|prod> \
+  --user-pool-id <user-pool-id> --client-id <client-id>
+```
+
 ## Deploys
 
 GitHub Actions deploys the `BffSubscriptions*-<env-slug>` stacks; the local `make deploy-*` targets
