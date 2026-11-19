@@ -4,6 +4,7 @@ from aws_cdk import App, Environment
 
 from infra.config.environments import environments
 from infra.stacks.bff_subscriptions_auth_routes_stack import BffSubscriptionsAuthRoutesStack
+from infra.stacks.bff_subscriptions_cloudwatch_stack import BffSubscriptionsCloudWatchStack
 from infra.stacks.bff_subscriptions_data_stack import BffSubscriptionsDataStack
 from infra.stacks.bff_subscriptions_identity_routes_stack import BffSubscriptionsIdentityRoutesStack
 from infra.stacks.bff_subscriptions_person_routes_stack import BffSubscriptionsPersonRoutesStack
@@ -79,6 +80,15 @@ def build_app(code_path: Path = LAMBDA_CODE) -> App:
         stage_stack.add_stack_dependency(auth_routes_stack)
         stage_stack.add_stack_dependency(identity_routes_stack)
         stage_stack.add_stack_dependency(person_routes_stack)
+        BffSubscriptionsCloudWatchStack(
+            app,
+            f"BffSubscriptionsCloudWatch-{config.env_slug}",
+            environment_config=config,
+            env=Environment(account=config.account, region=config.region),
+            functions=bff_stack.functions,
+            termination_protection=config.termination_protection,
+            description=f"BFF Subscriptions CloudWatch Stack ({config.env} - BFF Subscriptions)",
+        )
         # Outside the BffSubscriptions* selector: CI must never deploy the roles it runs as
         GithubAccessStack(
             app,

@@ -22,6 +22,7 @@ class BffSubscriptionsStack(Stack):
     http_api: HttpApi
     authentication_function: Function
     session_authorizer: HttpAuthorizer
+    functions: tuple[Function, ...]
 
     def __init__(
         self,
@@ -50,6 +51,7 @@ class BffSubscriptionsStack(Stack):
         self.authentication_function = self._add_authentication(environment_config, code_path, session_storage, web_client)
         self.session_authorizer = self._add_authorization(http_api, environment_config, code_path, session_storage, web_client)
         self._add_alarms(http_api, environment_config)
+        self.functions = tuple(child for child in self.node.children if isinstance(child, Function))
 
         Tags.of(self).add("Project", "cdk-bff-subscriptions")
         Tags.of(self).add("Environment", environment_config.env)
