@@ -1,5 +1,6 @@
 from typing import Any
 
+from aws_lambda_powertools.event_handler import Response
 from aws_lambda_powertools.utilities.data_classes import APIGatewayProxyEventV2
 
 from bff_subscriptions.common.util.adapter.http.cookie import SESSION_COOKIE, build_cookie, build_expired_cookie, get_cookie
@@ -9,7 +10,7 @@ from bff_subscriptions.domain.model.errors import SessionNotFoundError
 from bff_subscriptions.domain.port.inbound.refresh_session_port import RefreshSessionInputValue, RefreshSessionPort
 
 
-def handle(event: dict[str, Any], port: RefreshSessionPort) -> dict[str, Any]:
+def handle(event: dict[str, Any], port: RefreshSessionPort) -> Response[str]:
     session_id = get_cookie(APIGatewayProxyEventV2(event), SESSION_COOKIE)
     if session_id is None:
         return build_empty(401, cookies=[])

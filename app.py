@@ -42,7 +42,7 @@ def build_app(code_path: Path = LAMBDA_CODE) -> App:
             environment_config=config,
             env=Environment(account=config.account, region=config.region),
             http_api=bff_stack.http_api,
-            authentication_functions=bff_stack.authentication_functions,
+            authentication_function=bff_stack.authentication_function,
             termination_protection=config.termination_protection,
             description=f"BFF Subscriptions Auth Routes Stack ({config.env} - BFF Subscriptions)",
         )

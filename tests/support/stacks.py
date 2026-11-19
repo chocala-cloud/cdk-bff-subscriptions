@@ -43,7 +43,7 @@ def create_stacks(config: EnvironmentConfig, code_path: Path) -> BffStacks:
         environment_config=config,
         env=env,
         http_api=bff.http_api,
-        authentication_functions=bff.authentication_functions,
+        authentication_function=bff.authentication_function,
     )
     identity_routes = BffSubscriptionsIdentityRoutesStack(
         app,

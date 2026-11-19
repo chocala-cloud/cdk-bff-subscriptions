@@ -4,6 +4,7 @@ from bff_subscriptions.adapter.inbound.http.login_controller import handle
 from bff_subscriptions.domain.model.login_screen import LoginScreen
 from bff_subscriptions.domain.port.inbound.start_login_port import StartLoginInputValue
 from tests.support.events import load_event
+from tests.support.responses import to_set_cookie_headers
 from tests.support.stubs import StartLoginPortStub
 
 pytestmark = pytest.mark.unit
@@ -35,8 +36,9 @@ def test_only_screen_signup_asks_for_the_sign_up_screen(screen: str, expected: L
 def test_login_redirects_to_cognito_with_a_ten_minute_login_cookie() -> None:
     response = handle(load_event("unit", "login"), StartLoginPortStub())
 
-    assert response == {
-        "statusCode": 302,
-        "headers": {"Location": "https://auth.test/oauth2/authorize?state=s", "Cache-Control": "private, no-store"},
-        "cookies": ["__Host-avl-login=encrypted-login-state; Max-Age=600; Path=/; Secure; HttpOnly; SameSite=Lax"],
-    }
+    assert (response.status_code, response.headers, response.body) == (
+        302,
+        {"Location": "https://auth.test/oauth2/authorize?state=s", "Cache-Control": "private, no-store"},
+        None,
+    )
+    assert to_set_cookie_headers(response) == ["__Host-avl-login=encrypted-login-state; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax"]

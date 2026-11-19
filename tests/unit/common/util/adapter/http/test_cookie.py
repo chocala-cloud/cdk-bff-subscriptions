@@ -21,11 +21,11 @@ def test_cookie_names_match_build_cookie_name_of_the_web() -> None:
 def test_session_cookie_is_host_only_http_only_and_lax() -> None:
     cookie = build_cookie(SESSION_COOKIE, "abc", 2592000)
 
-    assert cookie == "__Host-avl-session=abc; Max-Age=2592000; Path=/; Secure; HttpOnly; SameSite=Lax"
+    assert str(cookie) == "__Host-avl-session=abc; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax"
 
 
 def test_expired_cookie_has_no_value_and_no_age() -> None:
-    assert build_expired_cookie(LOGIN_COOKIE) == "__Host-avl-login=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax"
+    assert str(build_expired_cookie(LOGIN_COOKIE)) == "__Host-avl-login=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
 
 
 def test_get_cookie_finds_the_named_cookie_among_others() -> None:

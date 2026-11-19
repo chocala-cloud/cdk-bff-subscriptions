@@ -1,3 +1,4 @@
+from aws_lambda_powertools.shared.cookies import Cookie, SameSite
 from aws_lambda_powertools.utilities.data_classes import APIGatewayProxyEventV2
 from aws_lambda_powertools.utilities.data_classes.api_gateway_authorizer_event import APIGatewayAuthorizerEventV2
 
@@ -5,11 +6,11 @@ SESSION_COOKIE = "__Host-avl-session"
 LOGIN_COOKIE = "__Host-avl-login"
 
 
-def build_cookie(name: str, value: str, max_age: int) -> str:
-    return f"{name}={value}; Max-Age={max_age}; Path=/; Secure; HttpOnly; SameSite=Lax"
+def build_cookie(name: str, value: str, max_age: int) -> Cookie:
+    return Cookie(name, value, path="/", secure=True, http_only=True, max_age=max_age, same_site=SameSite.LAX_MODE)
 
 
-def build_expired_cookie(name: str) -> str:
+def build_expired_cookie(name: str) -> Cookie:
     return build_cookie(name, "", 0)
 
 

@@ -1,5 +1,6 @@
 from typing import Any
 
+from aws_lambda_powertools.event_handler import Response
 from aws_lambda_powertools.utilities.data_classes import APIGatewayProxyEventV2
 
 from bff_subscriptions.common.util.adapter.http.cookie import LOGIN_COOKIE, build_cookie
@@ -9,7 +10,7 @@ from bff_subscriptions.domain.model.session_policy import LOGIN_STATE_LIFETIME
 from bff_subscriptions.domain.port.inbound.start_login_port import StartLoginInputValue, StartLoginPort
 
 
-def handle(event: dict[str, Any], port: StartLoginPort) -> dict[str, Any]:
+def handle(event: dict[str, Any], port: StartLoginPort) -> Response[str]:
     request = APIGatewayProxyEventV2(event)
     screen = LoginScreen.SIGN_UP if request.get_query_string_value("screen") == "signup" else LoginScreen.SIGN_IN
 

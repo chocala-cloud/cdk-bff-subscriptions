@@ -1,5 +1,6 @@
 from typing import Any
 
+from aws_lambda_powertools.event_handler import Response
 from aws_lambda_powertools.utilities.data_classes import APIGatewayProxyEventV2
 
 from bff_subscriptions.common.util.adapter.http.cookie import LOGIN_COOKIE, SESSION_COOKIE, build_cookie, build_expired_cookie, get_cookie
@@ -8,7 +9,7 @@ from bff_subscriptions.domain.model.errors import LoginRejectedError
 from bff_subscriptions.domain.port.inbound.complete_login_port import CompleteLoginInputValue, CompleteLoginPort
 
 
-def handle(event: dict[str, Any], port: CompleteLoginPort) -> dict[str, Any]:
+def handle(event: dict[str, Any], port: CompleteLoginPort) -> Response[str]:
     request = APIGatewayProxyEventV2(event)
     code = request.get_query_string_value("code")
     state = request.get_query_string_value("state")
@@ -25,5 +26,5 @@ def handle(event: dict[str, Any], port: CompleteLoginPort) -> dict[str, Any]:
     return build_redirect(completed_login.return_to, cookies=[session_cookie, build_expired_cookie(LOGIN_COOKIE)])
 
 
-def _reject() -> dict[str, Any]:
+def _reject() -> Response[str]:
     return build_empty(401, cookies=[build_expired_cookie(LOGIN_COOKIE)])
