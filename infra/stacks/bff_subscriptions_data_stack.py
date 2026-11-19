@@ -107,6 +107,7 @@ class BffSubscriptionsDataStack(Stack):
             access_token_validity=Duration.hours(1),
             id_token_validity=Duration.hours(1),
         )
+        user_pool_client.apply_removal_policy(RemovalPolicy.RETAIN)
         CfnManagedLoginBranding(
             self,
             "BffSubscriptionsManagedLoginBranding",
