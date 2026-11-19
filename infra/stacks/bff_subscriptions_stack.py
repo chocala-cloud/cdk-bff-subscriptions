@@ -46,6 +46,12 @@ class BffSubscriptionsStack(Stack):
             parameter_name=f"/avila-labs/{environment_config.env_slug}/cdk-bff-subscriptions/api-url",
             string_value=http_api.api_endpoint,
         )
+        StringParameter(
+            self,
+            "ApiIdParameter",
+            parameter_name=f"/avila-labs/{environment_config.env_slug}/cdk-bff-subscriptions/web-api/api-id",
+            string_value=http_api.api_id,
+        )
 
         self.http_api = http_api
         self.authentication_function = self._add_authentication(environment_config, code_path, session_storage, web_client)
@@ -200,6 +206,12 @@ class BffSubscriptionsStack(Stack):
             source_arn=self.format_arn(
                 service="execute-api", resource=http_api.api_id, resource_name=f"authorizers/{session_authorizer.authorizer_id}"
             ),
+        )
+        StringParameter(
+            self,
+            "SessionAuthorizerIdParameter",
+            parameter_name=f"/avila-labs/{env_slug}/cdk-bff-subscriptions/web-api/session-authorizer-id",
+            string_value=session_authorizer.authorizer_id,
         )
         return session_authorizer
 

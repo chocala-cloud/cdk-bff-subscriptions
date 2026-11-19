@@ -78,14 +78,14 @@ def prod(tmp_path: Path) -> Template:
     return _synth(create_config(env="PRODUCTION"), tmp_path)
 
 
-def test_owns_the_api_its_url_its_authorizer_two_functions_and_their_alarms_but_no_route_or_stage(dev: Template) -> None:
+def test_owns_the_api_its_three_parameters_its_authorizer_two_functions_and_their_alarms_but_no_route_or_stage(dev: Template) -> None:
     dev.resource_count_is("AWS::ApiGatewayV2::Api", 1)
     dev.resource_count_is("AWS::ApiGatewayV2::Stage", 0)
     dev.resource_count_is("AWS::ApiGatewayV2::Authorizer", 1)
     dev.resource_count_is("AWS::ApiGatewayV2::Route", 0)
     dev.resource_count_is("AWS::ApiGatewayV2::Integration", 0)
     dev.resource_count_is("AWS::Lambda::Permission", 1)
-    dev.resource_count_is("AWS::SSM::Parameter", 1)
+    dev.resource_count_is("AWS::SSM::Parameter", 3)
     dev.resource_count_is("AWS::Lambda::Function", 2)
     dev.resource_count_is("AWS::IAM::Role", 2)
     dev.resource_count_is("AWS::IAM::Policy", 2)
@@ -101,14 +101,20 @@ def test_http_api_is_an_http_api_without_cors(dev: Template) -> None:
     )
 
 
-def test_publishes_the_api_url_and_nothing_else(dev: Template) -> None:
+def test_publishes_the_api_url_the_api_id_and_the_session_authorizer_id_and_nothing_else(dev: Template) -> None:
     assert _parameters(dev) == {
         "/avila-labs/development/cdk-bff-subscriptions/api-url": {"Fn::GetAtt": ["HttpApiF5A9A8A7", "ApiEndpoint"]},
+        "/avila-labs/development/cdk-bff-subscriptions/web-api/api-id": {"Ref": "HttpApiF5A9A8A7"},
+        "/avila-labs/development/cdk-bff-subscriptions/web-api/session-authorizer-id": {"Ref": "SessionAuthorizer15127555"},
     }
 
 
-def test_production_publishes_its_own_api_url(prod: Template) -> None:
-    assert set(_parameters(prod)) == {"/avila-labs/production/cdk-bff-subscriptions/api-url"}
+def test_production_publishes_its_own_parameters(prod: Template) -> None:
+    assert set(_parameters(prod)) == {
+        "/avila-labs/production/cdk-bff-subscriptions/api-url",
+        "/avila-labs/production/cdk-bff-subscriptions/web-api/api-id",
+        "/avila-labs/production/cdk-bff-subscriptions/web-api/session-authorizer-id",
+    }
 
 
 def test_session_authorizer_is_a_simple_lambda_authorizer_cached_per_cookie(dev: Template) -> None:
@@ -391,6 +397,7 @@ def test_logical_ids_never_change(dev: Template) -> None:
     # Renaming a construct ID makes CloudFormation replace the resource
     assert set(dev.to_json()["Resources"]) == {
         "AlarmTopicD01E77F9",
+        "ApiIdParameterB232BD71",
         "ApiServerErrorAlarm0098B6E3",
         "ApiUrlParameterF80EB5D4",
         "AuthenticationFunction0FEDB908",
@@ -406,4 +413,5 @@ def test_logical_ids_never_change(dev: Template) -> None:
         "LambdaErrorAlarm646BFA4C",
         "LambdaThrottleAlarmA29C5C15",
         "SessionAuthorizer15127555",
+        "SessionAuthorizerIdParameter0B5369CA",
     }

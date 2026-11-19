@@ -7,13 +7,13 @@ context, and one routes stack per area that maps its HTTP routes to Lambda funct
 
 ## Stacks
 
-| Stack                                     | What it owns                                                                                                 |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `BffSubscriptionsData-<env-slug>`         | `sessions` table, session KMS key, login-state secret, the web Cognito client and its secret                 |
-| `BffSubscriptions-<env-slug>`             | HTTP API (without a stage), the `lambda-auth` functions, the session authorizer, X-Ray, alarms               |
-| `BffSubscriptions<Area>Routes-<env-slug>` | the routes of one area and their throttling: `Auth` today, one per `cdk-modulith-core` module as they arrive |
-| `BffSubscriptionsStage-<env-slug>`        | the `$default` stage: default and per-route throttling, access logs. Deployed after every routes stack       |
-| `GithubAccessBffSubscriptions-<env-slug>` | the GitHub Actions deploy and diff roles, deployed locally only                                              |
+| Stack                                     | What it owns                                                                                               |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `BffSubscriptionsData-<env-slug>`         | `sessions` table, session KMS key, login-state secret, the web Cognito client and its secret               |
+| `BffSubscriptions-<env-slug>`             | HTTP API (without a stage), the `lambda-auth` functions, the session authorizer, X-Ray, alarms             |
+| `BffSubscriptions<Area>Routes-<env-slug>` | the routes of one area and their throttling: `Auth`, and `Identity` until `cdk-modulith-core` registers it |
+| `BffSubscriptionsStage-<env-slug>`        | the `$default` stage: default and per-route throttling, access logs. Deployed after every routes stack     |
+| `GithubAccessBffSubscriptions-<env-slug>` | the GitHub Actions deploy and diff roles, deployed locally only                                            |
 
 ## Routes
 
@@ -21,17 +21,67 @@ context, and one routes stack per area that maps its HTTP routes to Lambda funct
 | -------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------ |
 | `BffSubscriptionsAuthRoutes`     | `GET /auth/login`, `GET /auth/callback`, `GET /auth/session`, `POST /auth/refresh`, `POST /auth/logout` | none       | this repo's `lambda-auth` functions        |
 | `BffSubscriptionsIdentityRoutes` | `GET /v1/identities/me`                                                                                 | `session`  | `cdk-modulith-core` identity `GetIdentity` |
-| `BffSubscriptionsPersonRoutes`   | `POST /v1/people`                                                                                       | `session`  | `cdk-modulith-core` person `CreatePerson`  |
 
 The `session` authorizer passes `{identityId, personId?}` in `requestContext.authorizer.lambda`.
+
+## Registering a route from another repository
+
+Each repository defines its own routes on this HTTP API, from the IDs published in SSM. The route's
+Lambda integration creates the invoke permission in that repository's stack, on its own function. The
+`$default` stage auto-deploys, so the route goes live without redeploying this repository.
+
+### Path prefixes
+
+Two stacks cannot create the same route key: each prefix has one owner.
+
+| Prefix             | Owner                   | Registered today by                           |
+| ------------------ | ----------------------- | --------------------------------------------- |
+| `/auth/*`          | `cdk-bff-subscriptions` | `BffSubscriptionsAuthRoutes`                  |
+| `/v1/identities/*` | `cdk-modulith-core`     | `BffSubscriptionsIdentityRoutes`, until moved |
+| `/v1/people/*`     | `cdk-modulith-core`     | `cdk-modulith-core`                           |
+
+A new prefix is added to this table before its first route is deployed.
+
+### Every route has an authorizer
+
+`infra/web_api_route.py` defines `WebApiRoute`, an `HttpRoute` that refuses to synthesise
+without an authorizer unless its route key is in `ANONYMOUS_ROUTE_KEYS`. Each repository keeps its own
+copy of the file, with its own anonymous list (empty unless the repository serves public routes), and a
+template test asserting the `AuthorizationType` of every `AWS::ApiGatewayV2::Route` it creates.
+
+```python
+env_slug = environment_config.env_slug
+api_id = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-bff-subscriptions/web-api/api-id")
+session_authorizer_id = StringParameter.value_for_string_parameter(
+    self, f"/avila-labs/{env_slug}/cdk-bff-subscriptions/web-api/session-authorizer-id"
+)
+web_api = HttpApi.from_http_api_attributes(self, "WebApi", http_api_id=api_id)
+session_authorizer = HttpAuthorizer.from_http_authorizer_attributes(
+    self, "SessionAuthorizer", authorizer_id=session_authorizer_id, authorizer_type="CUSTOM"
+)
+WebApiRoute(
+    self,
+    "CreatePersonRoute",
+    http_api=web_api,
+    route_key=HttpRouteKey.with_("/v1/people", HttpMethod.POST),
+    integration=HttpLambdaIntegration("CreatePersonIntegration", create_person_function),
+    authorizer=session_authorizer,
+)
+```
+
+Throttling stays here: the default and per-route limits are settings of the `$default` stage
+(`BffSubscriptionsStage`). A route registered elsewhere gets the stage's default limits unless a
+`RouteThrottle` for its key is added to this repository.
 
 ## Contract (SSM Parameter Store)
 
 ### Published
 
-| Parameter                                              | Value                                                    | Read by                                         |
-| ------------------------------------------------------ | -------------------------------------------------------- | ----------------------------------------------- |
-| `/avila-labs/<env-slug>/cdk-bff-subscriptions/api-url` | The HTTP API's `execute-api` endpoint, no trailing slash | `web-subscriptions` (the `/api/<*>` proxy rule) |
+| Parameter                                                                    | Value                                                    | Read by                                         |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------- |
+| `/avila-labs/<env-slug>/cdk-bff-subscriptions/api-url`                       | The HTTP API's `execute-api` endpoint, no trailing slash | `web-subscriptions` (the `/api/<*>` proxy rule) |
+| `/avila-labs/<env-slug>/cdk-bff-subscriptions/web-api/api-id`                | The HTTP API's ID                                        | `cdk-modulith-core` (its routes)                |
+| `/avila-labs/<env-slug>/cdk-bff-subscriptions/web-api/session-authorizer-id` | The ID of the `session` API Gateway authorizer           | `cdk-modulith-core` (its routes)                |
 
 Secrets Manager: `avila-labs/<env-slug>/cdk-bff-subscriptions/cognito/client-secret` and
 `avila-labs/<env-slug>/cdk-bff-subscriptions/login-state-secret`, read only by this repo's own Lambdas.
@@ -44,7 +94,6 @@ Secrets Manager: `avila-labs/<env-slug>/cdk-bff-subscriptions/cognito/client-sec
 | `/avila-labs/<env-slug>/web-subscriptions/chocala-web-subscriptions-<env-slug>/url`                                               | `web-subscriptions`                     |
 | `/avila-labs/<env-slug>/web-subscriptions/chocala-web-landing-<env-slug>/url`                                                     | `web-subscriptions`                     |
 | `/avila-labs/<env-slug>/cdk-modulith-core/identity/{identities-table-arn,create-identity-function-arn,get-identity-function-arn}` | `cdk-modulith-core` (module `identity`) |
-| `/avila-labs/<env-slug>/cdk-modulith-core/person/create-person-function-arn`                                                      | `cdk-modulith-core` (module `person`)   |
 
 ## Commands
 
