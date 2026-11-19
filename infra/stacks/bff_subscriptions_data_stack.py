@@ -23,6 +23,7 @@ from constructs import Construct
 from infra.config.environment import EnvironmentConfig
 
 _MANAGED_LOGIN_SETTINGS = Path(__file__).with_name("managed_login_settings.json")
+_APP_SUBDOMAIN = "app"
 
 
 @dataclass(frozen=True)
@@ -83,8 +84,9 @@ class BffSubscriptionsDataStack(Stack):
     def _create_web_client(self, environment_config: EnvironmentConfig) -> WebClient:
         slug = environment_config.env_slug
         user_pool_id = StringParameter.value_for_string_parameter(self, f"/avila-labs/{slug}/cdk-platform-infra/cognito/user-pool-id")
-        app_url = StringParameter.value_for_string_parameter(self, f"/avila-labs/{slug}/web-subscriptions/chocala-web-subscriptions-{slug}/url")
-        landing_url = StringParameter.value_for_string_parameter(self, f"/avila-labs/{slug}/web-subscriptions/chocala-web-landing-{slug}/url")
+        zone_name = StringParameter.value_for_string_parameter(self, f"/avila-labs/{slug}/cdk-platform-infra/dns/zone-name")
+        app_url = f"https://{_APP_SUBDOMAIN}.{zone_name}"
+        landing_url = f"https://{zone_name}"
         user_pool = UserPool.from_user_pool_id(self, "ChocalaWebUserPool", user_pool_id=user_pool_id)
         user_pool_client = UserPoolClient(
             self,

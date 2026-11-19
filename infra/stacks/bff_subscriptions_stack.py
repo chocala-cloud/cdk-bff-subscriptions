@@ -16,6 +16,8 @@ from constructs import Construct
 from infra.config.environment import EnvironmentConfig
 from infra.stacks.bff_subscriptions_data_stack import SessionStorage, WebClient
 
+_APP_SUBDOMAIN = "app"
+
 
 @dataclass(frozen=True)
 class AuthenticationFunctions:
@@ -74,17 +76,15 @@ class BffSubscriptionsStack(Stack):
         cognito_domain = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/domain")
         cognito_issuer_url = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/issuer-url")
         cognito_user_pool_id = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/user-pool-id")
-        app_url = StringParameter.value_for_string_parameter(
-            self, f"/avila-labs/{env_slug}/web-subscriptions/chocala-web-subscriptions-{env_slug}/url"
-        )
-        landing_url = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/web-subscriptions/chocala-web-landing-{env_slug}/url")
+        zone_name = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/dns/zone-name")
+        landing_url = f"https://{zone_name}"
         identities_table_arn = StringParameter.value_for_string_parameter(
             self, f"/avila-labs/{env_slug}/cdk-modulith-core/identity/identities-table-arn"
         )
         create_identity_function_arn = StringParameter.value_for_string_parameter(
             self, f"/avila-labs/{env_slug}/cdk-modulith-core/identity/create-identity-function-arn"
         )
-        redirect_uri = f"{app_url}/api/auth/callback"
+        redirect_uri = f"https://{_APP_SUBDOMAIN}.{zone_name}/api/auth/callback"
 
         authentication_lambda_log_group = LogGroup(
             self,
@@ -226,13 +226,11 @@ class BffSubscriptionsStack(Stack):
         env_slug = environment_config.env_slug
         cognito_domain = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/domain")
         cognito_user_pool_id = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/user-pool-id")
-        app_url = StringParameter.value_for_string_parameter(
-            self, f"/avila-labs/{env_slug}/web-subscriptions/chocala-web-subscriptions-{env_slug}/url"
-        )
+        zone_name = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/dns/zone-name")
         identities_table_arn = StringParameter.value_for_string_parameter(
             self, f"/avila-labs/{env_slug}/cdk-modulith-core/identity/identities-table-arn"
         )
-        redirect_uri = f"{app_url}/api/auth/callback"
+        redirect_uri = f"https://{_APP_SUBDOMAIN}.{zone_name}/api/auth/callback"
 
         authorization_lambda_log_group = LogGroup(
             self,
