@@ -3,7 +3,7 @@ from pathlib import Path
 from aws_cdk import App, Environment
 
 from infra.config.environments import environments
-from infra.stacks.bff_subscriptions_auth_routes_stack import BffSubscriptionsAuthRoutesStack
+from infra.stacks.bff_subscriptions_auth_stack import BffSubscriptionsAuthStack
 from infra.stacks.bff_subscriptions_cloudwatch_stack import BffSubscriptionsCloudWatchStack
 from infra.stacks.bff_subscriptions_data_stack import BffSubscriptionsDataStack
 from infra.stacks.bff_subscriptions_identity_routes_stack import BffSubscriptionsIdentityRoutesStack
@@ -30,21 +30,20 @@ def build_app(code_path: Path = LAMBDA_CODE) -> App:
             f"BffSubscriptions-{config.env_slug}",
             environment_config=config,
             env=Environment(account=config.account, region=config.region),
-            code_path=code_path,
-            session_storage=data_stack.session_storage,
-            web_client=data_stack.web_client,
             termination_protection=config.termination_protection,
             description=f"BFF Subscriptions Stack ({config.env} - BFF Subscriptions)",
         )
-        auth_routes_stack = BffSubscriptionsAuthRoutesStack(
+        auth_stack = BffSubscriptionsAuthStack(
             app,
-            f"BffSubscriptionsAuthRoutes-{config.env_slug}",
+            f"BffSubscriptionsAuth-{config.env_slug}",
             environment_config=config,
             env=Environment(account=config.account, region=config.region),
+            code_path=code_path,
             http_api=bff_stack.http_api,
-            authentication_function=bff_stack.authentication_function,
+            session_storage=data_stack.session_storage,
+            web_client=data_stack.web_client,
             termination_protection=config.termination_protection,
-            description=f"BFF Subscriptions Auth Routes Stack ({config.env} - BFF Subscriptions)",
+            description=f"BFF Subscriptions Auth Stack ({config.env} - BFF Subscriptions)",
         )
         identity_routes_stack = BffSubscriptionsIdentityRoutesStack(
             app,
@@ -52,7 +51,7 @@ def build_app(code_path: Path = LAMBDA_CODE) -> App:
             environment_config=config,
             env=Environment(account=config.account, region=config.region),
             http_api=bff_stack.http_api,
-            session_authorizer=bff_stack.session_authorizer,
+            session_authorizer=auth_stack.session_authorizer,
             termination_protection=config.termination_protection,
             description=f"BFF Subscriptions Identity Routes Stack ({config.env} - BFF Subscriptions)",
         )
@@ -62,18 +61,18 @@ def build_app(code_path: Path = LAMBDA_CODE) -> App:
             environment_config=config,
             env=Environment(account=config.account, region=config.region),
             http_api=bff_stack.http_api,
-            route_throttles=auth_routes_stack.route_throttles,
+            route_throttles=auth_stack.route_throttles,
             termination_protection=config.termination_protection,
             description=f"BFF Subscriptions Stage Stack ({config.env} - BFF Subscriptions)",
         )
-        stage_stack.add_stack_dependency(auth_routes_stack)
+        stage_stack.add_stack_dependency(auth_stack)
         stage_stack.add_stack_dependency(identity_routes_stack)
         BffSubscriptionsCloudWatchStack(
             app,
             f"BffSubscriptionsCloudWatch-{config.env_slug}",
             environment_config=config,
             env=Environment(account=config.account, region=config.region),
-            functions=bff_stack.functions,
+            functions=auth_stack.functions,
             termination_protection=config.termination_protection,
             description=f"BFF Subscriptions CloudWatch Stack ({config.env} - BFF Subscriptions)",
         )

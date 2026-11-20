@@ -26,8 +26,8 @@ def test_app_creates_every_stack_for_every_environment(tmp_path: Path) -> None:
     assert sorted((stack.stack_name, stack.account, stack.region, stack.termination_protection) for stack in stacks) == [
         ("BffSubscriptions-development", "068889454979", "eu-west-1", False),
         ("BffSubscriptions-production", "792289066708", "eu-west-1", True),
-        ("BffSubscriptionsAuthRoutes-development", "068889454979", "eu-west-1", False),
-        ("BffSubscriptionsAuthRoutes-production", "792289066708", "eu-west-1", True),
+        ("BffSubscriptionsAuth-development", "068889454979", "eu-west-1", False),
+        ("BffSubscriptionsAuth-production", "792289066708", "eu-west-1", True),
         ("BffSubscriptionsCloudWatch-development", "068889454979", "eu-west-1", False),
         ("BffSubscriptionsCloudWatch-production", "792289066708", "eu-west-1", True),
         ("BffSubscriptionsData-development", "068889454979", "eu-west-1", False),
@@ -43,35 +43,49 @@ def test_app_creates_every_stack_for_every_environment(tmp_path: Path) -> None:
     app.synth()
 
 
-@pytest.mark.parametrize("routes", ["Auth", "Identity"])
 @pytest.mark.parametrize("env_slug", ["development", "production"])
-def test_routes_stack_is_deployed_after_the_bff_stack_and_only_needs_it(tmp_path: Path, env_slug: str, routes: str) -> None:
+def test_auth_stack_is_deployed_after_the_api_and_the_data_stacks(tmp_path: Path, env_slug: str) -> None:
     # Cross-stack dependencies only exist once synth resolves the references
     assembly = build_app(code_path=tmp_path).synth()
 
-    dependencies = assembly.get_stack_by_name(f"BffSubscriptions{routes}Routes-{env_slug}").dependencies
+    dependencies = assembly.get_stack_by_name(f"BffSubscriptionsAuth-{env_slug}").dependencies
 
-    assert [dependency.id for dependency in dependencies if not dependency.id.endswith(".assets")] == [f"BffSubscriptions-{env_slug}"]
+    assert sorted(dependency.id for dependency in dependencies if not dependency.id.endswith(".assets")) == [
+        f"BffSubscriptions-{env_slug}",
+        f"BffSubscriptionsData-{env_slug}",
+    ]
 
 
 @pytest.mark.parametrize("env_slug", ["development", "production"])
-def test_cloudwatch_stack_is_deployed_after_the_bff_stack_and_only_needs_it(tmp_path: Path, env_slug: str) -> None:
+def test_identity_routes_stack_is_deployed_after_the_api_and_its_authorizer(tmp_path: Path, env_slug: str) -> None:
+    assembly = build_app(code_path=tmp_path).synth()
+
+    dependencies = assembly.get_stack_by_name(f"BffSubscriptionsIdentityRoutes-{env_slug}").dependencies
+
+    assert sorted(dependency.id for dependency in dependencies if not dependency.id.endswith(".assets")) == [
+        f"BffSubscriptions-{env_slug}",
+        f"BffSubscriptionsAuth-{env_slug}",
+    ]
+
+
+@pytest.mark.parametrize("env_slug", ["development", "production"])
+def test_cloudwatch_stack_is_deployed_after_the_auth_stack_and_only_needs_it(tmp_path: Path, env_slug: str) -> None:
     assembly = build_app(code_path=tmp_path).synth()
 
     dependencies = assembly.get_stack_by_name(f"BffSubscriptionsCloudWatch-{env_slug}").dependencies
 
-    assert [dependency.id for dependency in dependencies if not dependency.id.endswith(".assets")] == [f"BffSubscriptions-{env_slug}"]
+    assert [dependency.id for dependency in dependencies if not dependency.id.endswith(".assets")] == [f"BffSubscriptionsAuth-{env_slug}"]
 
 
 @pytest.mark.parametrize("env_slug", ["development", "production"])
-def test_stage_stack_is_deployed_after_every_routes_stack(tmp_path: Path, env_slug: str) -> None:
+def test_stage_stack_is_deployed_after_every_stack_with_routes(tmp_path: Path, env_slug: str) -> None:
     assembly = build_app(code_path=tmp_path).synth()
 
     dependencies = assembly.get_stack_by_name(f"BffSubscriptionsStage-{env_slug}").dependencies
 
     assert sorted(dependency.id for dependency in dependencies if not dependency.id.endswith(".assets")) == [
         f"BffSubscriptions-{env_slug}",
-        f"BffSubscriptionsAuthRoutes-{env_slug}",
+        f"BffSubscriptionsAuth-{env_slug}",
         f"BffSubscriptionsIdentityRoutes-{env_slug}",
     ]
 
@@ -84,7 +98,7 @@ def test_deploy_selection_never_includes_the_access_stack(tmp_path: Path, env_sl
 
     assert selected == [
         f"BffSubscriptions-{env_slug}",
-        f"BffSubscriptionsAuthRoutes-{env_slug}",
+        f"BffSubscriptionsAuth-{env_slug}",
         f"BffSubscriptionsCloudWatch-{env_slug}",
         f"BffSubscriptionsData-{env_slug}",
         f"BffSubscriptionsIdentityRoutes-{env_slug}",
