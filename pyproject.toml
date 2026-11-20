@@ -30,7 +30,7 @@ dev = [
     "mutmut>=3.8",
     "complexipy>=8.0",
     "import-linter[ui]>=2.1",
-    "boto3-stubs[cloudformation,dynamodb,kms,secretsmanager,ssm]>=1.43.114",
+    "boto3-stubs[dynamodb,kms,secretsmanager]>=1.43.114",
 ]
 
 [tool.uv]
@@ -48,4 +48,4 @@ bff-subscriptions-web = { workspace = true }
 # mutmut 3 only maps mutants under ./, src/ or source/: the modules/<m>/src workspace layout is out of its reach
 source_paths = ["infra/"]
 # mutmut copies pyproject.toml into mutants/ on its own, but not pytest.toml
-also_copy = ["app.py", "cdk.json", "tests/", "pytest.toml", "modules/", "scripts/"]
+also_copy = ["app.py", "cdk.json", "tests/", "pytest.toml", "modules/"]
