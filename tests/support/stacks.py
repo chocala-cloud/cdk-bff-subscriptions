@@ -37,6 +37,7 @@ def create_stacks(config: EnvironmentConfig, code_path: Path) -> BffStacks:
         code_path=code_path,
         http_api=bff.http_api,
         session_storage=data.session_storage,
+        identities_table=data.identities_table,
         web_client=data.web_client,
     )
     identity_routes = BffSubscriptionsIdentityRoutesStack(

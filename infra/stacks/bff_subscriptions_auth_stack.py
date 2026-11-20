@@ -6,6 +6,7 @@ from aws_cdk.aws_apigatewayv2 import HttpAuthorizer, HttpAuthorizerType, HttpMet
 from aws_cdk.aws_apigatewayv2_integrations import HttpLambdaIntegration
 from aws_cdk.aws_cloudwatch import Alarm, MathExpression, TreatMissingData
 from aws_cdk.aws_cloudwatch_actions import SnsAction
+from aws_cdk.aws_dynamodb import TableV2
 from aws_cdk.aws_iam import PolicyStatement, ServicePrincipal
 from aws_cdk.aws_lambda import Architecture, Code, Function, LoggingFormat, Runtime, Tracing
 from aws_cdk.aws_logs import LogGroup, RetentionDays
@@ -36,12 +37,15 @@ class BffSubscriptionsAuthStack(Stack):
         code_path: Path,
         http_api: IHttpApi,
         session_storage: SessionStorage,
+        identities_table: TableV2,
         web_client: WebClient,
         **kwargs: Any,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
-        self.authentication_function = self._add_authentication(environment_config, code_path, session_storage, web_client)
+        self.authentication_function = self._add_authentication(
+            environment_config, code_path, session_storage, web_client, identities_table=identities_table
+        )
         self._add_authentication_routes(http_api, self.authentication_function)
         self.route_throttles = (
             RouteThrottle(route_key="GET /auth/login", rate_limit=20, burst_limit=40),
@@ -50,7 +54,9 @@ class BffSubscriptionsAuthStack(Stack):
             RouteThrottle(route_key="POST /auth/refresh", rate_limit=20, burst_limit=40),
             RouteThrottle(route_key="POST /auth/logout", rate_limit=20, burst_limit=40),
         )
-        self.session_authorizer = self._add_authorization(http_api, environment_config, code_path, session_storage, web_client)
+        self.session_authorizer = self._add_authorization(
+            http_api, environment_config, code_path, session_storage, web_client, identities_table=identities_table
+        )
         self._add_alarms(http_api, environment_config)
         self.functions = tuple(child for child in self.node.children if isinstance(child, Function))
 
@@ -64,6 +70,8 @@ class BffSubscriptionsAuthStack(Stack):
         code_path: Path,
         session_storage: SessionStorage,
         web_client: WebClient,
+        *,
+        identities_table: TableV2,
     ) -> Function:
         env_slug = environment_config.env_slug
         cognito_domain = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/domain")
@@ -71,12 +79,6 @@ class BffSubscriptionsAuthStack(Stack):
         cognito_user_pool_id = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/user-pool-id")
         zone_name = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/dns/zone-name")
         landing_url = f"https://{zone_name}"
-        identities_table_arn = StringParameter.value_for_string_parameter(
-            self, f"/avila-labs/{env_slug}/cdk-modulith-core/identity/identities-table-arn"
-        )
-        create_identity_function_arn = StringParameter.value_for_string_parameter(
-            self, f"/avila-labs/{env_slug}/cdk-modulith-core/identity/create-identity-function-arn"
-        )
         redirect_uri = f"https://{_APP_SUBDOMAIN}.{zone_name}/api/auth/callback"
 
         authentication_lambda_log_group = LogGroup(
@@ -111,8 +113,7 @@ class BffSubscriptionsAuthStack(Stack):
                 "COGNITO_CLIENT_SECRET_ARN": web_client.secret.secret_arn,
                 "COGNITO_REDIRECT_URI": redirect_uri,
                 "COGNITO_LOGOUT_URI": landing_url,
-                "IDENTITIES_TABLE_ARN": identities_table_arn,
-                "CREATE_IDENTITY_FUNCTION_ARN": create_identity_function_arn,
+                "IDENTITIES_TABLE_ARN": identities_table.table_arn,
                 "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authentication",
             },
         )
@@ -120,11 +121,13 @@ class BffSubscriptionsAuthStack(Stack):
         session_storage.key.grant(authentication_function, "kms:Encrypt", "kms:Decrypt")
         session_storage.table.grant(authentication_function, "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:DeleteItem")
         web_client.secret.grant_read(authentication_function)
-        authentication_function.add_to_role_policy(PolicyStatement(actions=["dynamodb:GetItem"], resources=[identities_table_arn]))
+        # Not identities_table.grant(): it adds the index/* wildcard, and the function only queries byIdentityId
         authentication_function.add_to_role_policy(
-            PolicyStatement(actions=["dynamodb:Query"], resources=[f"{identities_table_arn}/index/byIdentityId"])
+            PolicyStatement(actions=["dynamodb:GetItem", "dynamodb:PutItem"], resources=[identities_table.table_arn])
         )
-        authentication_function.add_to_role_policy(PolicyStatement(actions=["lambda:InvokeFunction"], resources=[create_identity_function_arn]))
+        authentication_function.add_to_role_policy(
+            PolicyStatement(actions=["dynamodb:Query"], resources=[f"{identities_table.table_arn}/index/byIdentityId"])
+        )
 
         return authentication_function
 
@@ -175,14 +178,13 @@ class BffSubscriptionsAuthStack(Stack):
         code_path: Path,
         session_storage: SessionStorage,
         web_client: WebClient,
+        *,
+        identities_table: TableV2,
     ) -> HttpAuthorizer:
         env_slug = environment_config.env_slug
         cognito_domain = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/domain")
         cognito_user_pool_id = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/user-pool-id")
         zone_name = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/dns/zone-name")
-        identities_table_arn = StringParameter.value_for_string_parameter(
-            self, f"/avila-labs/{env_slug}/cdk-modulith-core/identity/identities-table-arn"
-        )
         redirect_uri = f"https://{_APP_SUBDOMAIN}.{zone_name}/api/auth/callback"
 
         authorization_lambda_log_group = LogGroup(
@@ -213,7 +215,7 @@ class BffSubscriptionsAuthStack(Stack):
                 "COGNITO_CLIENT_ID": web_client.client.user_pool_client_id,
                 "COGNITO_CLIENT_SECRET_ARN": web_client.secret.secret_arn,
                 "COGNITO_REDIRECT_URI": redirect_uri,
-                "IDENTITIES_TABLE_ARN": identities_table_arn,
+                "IDENTITIES_TABLE_ARN": identities_table.table_arn,
                 "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authorization",
             },
         )
@@ -221,7 +223,7 @@ class BffSubscriptionsAuthStack(Stack):
         session_storage.table.grant(authorization_session_function, "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:DeleteItem")
         web_client.secret.grant_read(authorization_session_function)
         authorization_session_function.add_to_role_policy(
-            PolicyStatement(actions=["dynamodb:Query"], resources=[f"{identities_table_arn}/index/byIdentityId"])
+            PolicyStatement(actions=["dynamodb:Query"], resources=[f"{identities_table.table_arn}/index/byIdentityId"])
         )
 
         session_authorizer = HttpAuthorizer(

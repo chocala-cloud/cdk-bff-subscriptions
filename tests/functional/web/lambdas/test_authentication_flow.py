@@ -18,6 +18,7 @@ from moto import mock_aws
 from mypy_boto3_dynamodb.service_resource import Table
 from pytest_httpserver import HTTPServer
 
+from bff_subscriptions.auth.adapter.outbound.dynamodb.dynamodb_identity_client import to_person_id
 from bff_subscriptions.web.config.app_config import MissingConfigError
 from bff_subscriptions.web.lambdas import auth_function
 from tests.support.events import load_event
@@ -93,7 +94,6 @@ def platform(monkeypatch: pytest.MonkeyPatch, httpserver: HTTPServer) -> Iterato
             "COGNITO_REDIRECT_URI": "https://app.test/api/auth/callback",
             "COGNITO_LOGOUT_URI": "https://landing.test",
             "IDENTITIES_TABLE_ARN": identities.table_arn,
-            "CREATE_IDENTITY_FUNCTION_ARN": "arn:aws:lambda:eu-west-1:123456789012:function:modulith-core-identity-create-identity",
         }.items():
             monkeypatch.setenv(name, value)
         for builder in _CACHED_BUILDERS:
@@ -177,6 +177,23 @@ def test_a_person_logs_in_reads_the_session_refreshes_and_logs_out(platform: Pla
     assert logout["statusCode"] == 302
     assert logout["headers"]["Location"] == "https://auth.test/logout?client_id=client-1&logout_uri=https%3A%2F%2Flanding.test"
     assert auth_function.handler(_event("session", cookies=[rotated_session_cookie]), context)["statusCode"] == 401
+
+
+def test_a_first_login_creates_the_identity_and_its_person_id_in_the_auth_function(platform: Platform) -> None:
+    provider_subject = {"providerSubject": f"cognito#{_USER_POOL_ID}#sub-ana"}
+    platform.identities.delete_item(Key=provider_subject)
+    context = create_lambda_context()
+    login = auth_function.handler(_event("login"), context)
+    authorize = parse_qs(urlsplit(login["headers"]["Location"]).query)
+    platform.cognito.challenges["code-1"] = authorize["code_challenge"][0]
+
+    callback = auth_function.handler(
+        _event("callback", cookies=[_cookie(login["cookies"][0])], query={"code": "code-1", "state": authorize["state"][0]}), context
+    )
+
+    session = json.loads(auth_function.handler(_event("session", cookies=[_cookie(callback["cookies"][0])]), context)["body"])
+    identity_id = platform.identities.get_item(Key=provider_subject)["Item"]["identityId"]
+    assert (session["identityId"], session["personId"]) == (identity_id, to_person_id(str(identity_id)))
 
 
 def test_sign_up_sends_the_person_to_cognito_sign_up_with_the_pkce_request(platform: Platform) -> None:

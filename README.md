@@ -9,7 +9,7 @@ context, and the routes that map its HTTP paths to Lambda functions.
 
 | Stack                                     | What it owns                                                                                                                    |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `BffSubscriptionsData-<env-slug>`         | `sessions` table, session KMS key, login-state secret, the web Cognito client and its secret                                    |
+| `BffSubscriptionsData-<env-slug>`         | `sessions` and `identities` tables, session KMS key, login-state secret, the web Cognito client and its secret                  |
 | `BffSubscriptions-<env-slug>`             | HTTP API (without a stage) and the parameters that publish it                                                                   |
 | `BffSubscriptionsAuth-<env-slug>`         | the `lambda-auth` functions, the `/auth/*` routes and their throttling, the session authorizer and its parameter, X-Ray, alarms |
 | `BffSubscriptions<Area>Routes-<env-slug>` | the routes of one area and their throttling: `Identity`, until `cdk-modulith-core` registers it                                 |
@@ -24,7 +24,7 @@ namespace package. The artifact (`dist/web/package`) ships every module.
 | Module                            | What it owns                                                                                                                            |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `web` (`bff_subscriptions.web`)   | the token handler: the `/auth/*` controllers, the cookie session, the Cognito code flow, the session authorizer and the Lambda handlers |
-| `auth` (`bff_subscriptions.auth`) | the identity mapping, from the IdP subject to the identity, which every entry reuses                                                    |
+| `auth` (`bff_subscriptions.auth`) | the identity mapping, from the IdP subject to the identity and its derived `personId`, which every entry reuses                         |
 
 A module calls another only through the callee's internal inbound adapter (`adapter/inbound/internal/`),
 from an outbound adapter of its own (`adapter/outbound/internal/`). The callee builds that adapter in its
@@ -103,26 +103,40 @@ Secrets Manager: `avila-labs/<env-slug>/cdk-bff-subscriptions/cognito/client-sec
 
 ### Read at deploy time
 
-| Parameter                                                                                                                         | Producer                                |
-| --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| `/avila-labs/<env-slug>/cdk-platform-infra/cognito/{user-pool-id,domain,issuer-url}`                                              | `cdk-platform-infra`                    |
-| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-subscriptions-<env-slug>/url`                                               | `web-subscriptions`                     |
-| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-landing-<env-slug>/url`                                                     | `web-subscriptions`                     |
-| `/avila-labs/<env-slug>/cdk-modulith-core/identity/{identities-table-arn,create-identity-function-arn,get-identity-function-arn}` | `cdk-modulith-core` (module `identity`) |
+| Parameter                                                                            | Producer                                |
+| ------------------------------------------------------------------------------------ | --------------------------------------- |
+| `/avila-labs/<env-slug>/cdk-platform-infra/cognito/{user-pool-id,domain,issuer-url}` | `cdk-platform-infra`                    |
+| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-subscriptions-<env-slug>/url`  | `web-subscriptions`                     |
+| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-landing-<env-slug>/url`        | `web-subscriptions`                     |
+| `/avila-labs/<env-slug>/cdk-modulith-core/identity/get-identity-function-arn`        | `cdk-modulith-core` (module `identity`) |
 
 ## Commands
 
-| Command                                  | What it does                                                                                                |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `make install`                           | `uv sync` and the pre-commit hooks                                                                          |
-| `make check`                             | pre-commit, mypy, import-linter, complexipy, coverage, synth                                                |
-| `make test-int test-func`                | integration and functional layers (Docker)                                                                  |
-| `make test-pkg`                          | builds `dist/web/package` and runs it in the arm64 Lambda image (Docker)                                    |
-| `make diff-dev`, `make diff-prod`        | `cdk diff` of every stack but the access one                                                                |
-| `make deploy-dev`                        | deploys every stack but the access one to dev; `make deploy-prod` is run by the owner only                  |
-| `make diff-routes-dev ROUTES=Identity`   | `cdk diff` of one routes stack and the stage                                                                |
-| `make deploy-routes-dev ROUTES=Identity` | deploys only that routes stack and the stage (`--exclusively`); the `-prod` twins are run by the owner only |
-| `make deploy-github-stack-dev`           | deploys the GitHub Actions roles; `make deploy-github-stack-prod` too, both run by the owner only           |
+| Command                                  | What it does                                                                                                 |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `make install`                           | `uv sync` and the pre-commit hooks                                                                           |
+| `make check`                             | pre-commit, mypy, import-linter, complexipy, coverage, synth                                                 |
+| `make test-int test-func`                | integration and functional layers (Docker)                                                                   |
+| `make test-pkg`                          | builds `dist/web/package` and runs it in the arm64 Lambda image (Docker)                                     |
+| `make diff-dev`, `make diff-prod`        | `cdk diff` of every stack but the access one                                                                 |
+| `make deploy-dev`                        | deploys every stack but the access one to dev; `make deploy-prod` is run by the owner only                   |
+| `make diff-routes-dev ROUTES=Identity`   | `cdk diff` of one routes stack and the stage                                                                 |
+| `make deploy-routes-dev ROUTES=Identity` | deploys only that routes stack and the stage (`--exclusively`); the `-prod` twins are run by the owner only  |
+| `make deploy-github-stack-dev`           | deploys the GitHub Actions roles; `make deploy-github-stack-prod` too, both run by the owner only            |
+| `make migrate-identities-dev`            | dry run of the identities migration; `APPLY=1` writes it; `make migrate-identities-prod` is run by the owner |
+
+## Migrating identities from `cdk-modulith-core`
+
+`scripts/migrate_identities.py` copies the modulith's `identities` rows into this repo's table. It keeps
+`identityId` and a stored `personId`, derives the missing `personId`, and never overwrites a row. It is
+idempotent. One `cdk deploy` cannot run it between the two stacks, so per environment:
+
+1. Deploy the data stack alone: `make package`, then
+   `npx --yes aws-cdk@2 deploy --exclusively 'BffSubscriptionsData-<env-slug>' --profile avila-labs-<dev|prod>`.
+2. `make migrate-identities-<dev|prod>`, read the report, then the same with `APPLY=1`.
+3. Deploy the rest: merge to `main` for dev, push the tag for prod.
+4. Run step 2 again with `APPLY=1`. It copies the identities the modulith created in the meantime, and exits
+   with 1 if a subject signed in during the gap and got a second identity (`conflict`).
 
 ## Retained resources
 

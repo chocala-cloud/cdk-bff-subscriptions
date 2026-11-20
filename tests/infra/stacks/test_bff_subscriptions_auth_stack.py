@@ -40,6 +40,8 @@ _SESSION_KEY_ARN = _output("BffSubscriptionsData-development", "PublishOutputFnG
 _LOGIN_STATE_SECRET_ARN = _output("BffSubscriptionsData-development", "PublishOutputRefLoginStateSecretBE3E3CC63045822E")
 _SESSIONS_TABLE_NAME = _output("BffSubscriptionsData-development", "PublishOutputRefSessionsTable7C3020240F8C8DEA")
 _SESSIONS_TABLE_ARN = _output("BffSubscriptionsData-development", "PublishOutputFnGetAttSessionsTable7C302024Arn5DD9B45F")
+_IDENTITIES_TABLE_ARN = _output("BffSubscriptionsData-development", "PublishOutputFnGetAttIdentitiesTableCD62DAD4Arn635DB4EF")
+_IDENTITIES_BY_IDENTITY_ID = {"Fn::Join": ["", [_IDENTITIES_TABLE_ARN, "/index/byIdentityId"]]}
 _COGNITO_CLIENT_ID = _output("BffSubscriptionsData-development", "PublishOutputRefBffSubscriptionsUserPoolClientE0AE49ADD5B47D3F")
 _CLIENT_SECRET_ARN = _output("BffSubscriptionsData-development", "PublishOutputRefBffSubscriptionsCognitoClientSecret95646593681221CE")
 _AUTHENTICATION_FUNCTION_ARN = {"Fn::GetAtt": ["AuthenticationFunction0FEDB908", "Arn"]}
@@ -259,8 +261,7 @@ def test_authentication_function_gets_exactly_the_environment_of_its_five_routes
         "COGNITO_CLIENT_SECRET_ARN": _CLIENT_SECRET_ARN,
         "COGNITO_REDIRECT_URI": {"Fn::Join": ["", ["https://app.", zone_name, "/api/auth/callback"]]},
         "COGNITO_LOGOUT_URI": {"Fn::Join": ["", ["https://", zone_name]]},
-        "IDENTITIES_TABLE_ARN": _ssm(dev, "/avila-labs/development/cdk-modulith-core/identity/identities-table-arn"),
-        "CREATE_IDENTITY_FUNCTION_ARN": _ssm(dev, "/avila-labs/development/cdk-modulith-core/identity/create-identity-function-arn"),
+        "IDENTITIES_TABLE_ARN": _IDENTITIES_TABLE_ARN,
         "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authentication",
     }
 
@@ -278,35 +279,29 @@ def test_authorizer_function_gets_exactly_its_environment(dev: Template) -> None
         "COGNITO_CLIENT_ID": _COGNITO_CLIENT_ID,
         "COGNITO_CLIENT_SECRET_ARN": _CLIENT_SECRET_ARN,
         "COGNITO_REDIRECT_URI": {"Fn::Join": ["", ["https://app.", zone_name, "/api/auth/callback"]]},
-        "IDENTITIES_TABLE_ARN": _ssm(dev, "/avila-labs/development/cdk-modulith-core/identity/identities-table-arn"),
+        "IDENTITIES_TABLE_ARN": _IDENTITIES_TABLE_ARN,
         "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authorization",
     }
 
 
 def test_authorizer_function_can_revalidate_and_rewrite_sessions_and_nothing_else(dev: Template) -> None:
-    identities_arn = _ssm(dev, "/avila-labs/development/cdk-modulith-core/identity/identities-table-arn")
-
     assert _statements(dev, _AUTHORIZATION) == [
         _XRAY,
         _allow("kms:Decrypt", _SESSION_KEY_ARN),
         _allow(["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem"], _SESSIONS_TABLE_ARN),
         _allow(["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"], _CLIENT_SECRET_ARN),
-        _allow("dynamodb:Query", {"Fn::Join": ["", [identities_arn, "/index/byIdentityId"]]}),
+        _allow("dynamodb:Query", _IDENTITIES_BY_IDENTITY_ID),
     ]
 
 
 def test_authentication_function_can_do_exactly_its_five_use_cases_on_their_resources(dev: Template) -> None:
-    identities_arn = _ssm(dev, "/avila-labs/development/cdk-modulith-core/identity/identities-table-arn")
-    create_identity_arn = _ssm(dev, "/avila-labs/development/cdk-modulith-core/identity/create-identity-function-arn")
-
     assert _statements(dev, _AUTHENTICATION) == [
         _XRAY,
         _allow(["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"], [_CLIENT_SECRET_ARN, _LOGIN_STATE_SECRET_ARN]),
         _allow(["kms:Decrypt", "kms:Encrypt"], _SESSION_KEY_ARN),
         _allow(["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem"], _SESSIONS_TABLE_ARN),
-        _allow("dynamodb:GetItem", identities_arn),
-        _allow("dynamodb:Query", {"Fn::Join": ["", [identities_arn, "/index/byIdentityId"]]}),
-        _allow("lambda:InvokeFunction", create_identity_arn),
+        _allow(["dynamodb:GetItem", "dynamodb:PutItem"], _IDENTITIES_TABLE_ARN),
+        _allow("dynamodb:Query", _IDENTITIES_BY_IDENTITY_ID),
     ]
 
 
@@ -406,8 +401,6 @@ def test_production_reads_only_production_parameters(prod: Template) -> None:
         "/avila-labs/production/cdk-platform-infra/cognito/issuer-url",
         "/avila-labs/production/cdk-platform-infra/cognito/user-pool-id",
         "/avila-labs/production/cdk-platform-infra/dns/zone-name",
-        "/avila-labs/production/cdk-modulith-core/identity/identities-table-arn",
-        "/avila-labs/production/cdk-modulith-core/identity/create-identity-function-arn",
     }
 
 

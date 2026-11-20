@@ -192,10 +192,14 @@ version = "0.1.0"
 source = { editable = "modules/auth" }
 dependencies = [
     { name = "boto3" },
+    { name = "python-ulid" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "boto3", specifier = ">=1.35" }]
+requires-dist = [
+    { name = "boto3", specifier = ">=1.35" },
+    { name = "python-ulid", specifier = ">=4.1" },
+]
 
 [[package]]
 name = "bff-subscriptions-web"
@@ -250,17 +254,20 @@ wheels = [
 ]
 
 [package.optional-dependencies]
+cloudformation = [
+    { name = "mypy-boto3-cloudformation" },
+]
 dynamodb = [
     { name = "mypy-boto3-dynamodb" },
 ]
 kms = [
     { name = "mypy-boto3-kms" },
 ]
-lambda = [
-    { name = "mypy-boto3-lambda" },
-]
 secretsmanager = [
     { name = "mypy-boto3-secretsmanager" },
+]
+ssm = [
+    { name = "mypy-boto3-ssm" },
 ]
 
 [[package]]
@@ -310,7 +317,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "boto3-stubs", extra = ["dynamodb", "kms", "lambda", "secretsmanager"] },
+    { name = "boto3-stubs", extra = ["cloudformation", "dynamodb", "kms", "secretsmanager", "ssm"] },
     { name = "complexipy" },
     { name = "import-linter", extra = ["ui"] },
     { name = "mutmut" },
@@ -340,7 +347,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "boto3-stubs", extras = ["dynamodb", "kms", "lambda", "secretsmanager"], specifier = ">=1.43.114" },
+    { name = "boto3-stubs", extras = ["cloudformation", "dynamodb", "kms", "secretsmanager", "ssm"], specifier = ">=1.43.114" },
     { name = "complexipy", specifier = ">=8.0" },
     { name = "import-linter", extras = ["ui"], specifier = ">=2.1" },
     { name = "mutmut", specifier = ">=3.8" },
@@ -1055,6 +1062,15 @@ wheels = [
 ]
 
 [[package]]
+name = "mypy-boto3-cloudformation"
+version = "1.43.110"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/0b/55/686017e42c03780cf78a3b9765a366c1b9ed11e79e24f5f4851d4978124b/mypy_boto3_cloudformation-1.43.110.tar.gz", hash = "sha256:838313a3e25a50fcf969160c4dbebc0bc51407173ffdea163c3444bf533448bd", size = 61709, upload-time = "2026-10-08T22:26:11.924Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b9/df/d152af80007f4eb7980524b3f3872bb656d9eca605d32098a6d427eb2597/mypy_boto3_cloudformation-1.43.110-py3-none-any.whl", hash = "sha256:4d7cc0cf34b3ab6ad02befcf214ce484e1f44224dba0389e769269492c6c312f", size = 72600, upload-time = "2026-10-08T22:26:07.954Z" },
+]
+
+[[package]]
 name = "mypy-boto3-dynamodb"
 version = "1.43.106"
 source = { registry = "https://pypi.org/simple" }
@@ -1073,21 +1089,21 @@ wheels = [
 ]
 
 [[package]]
-name = "mypy-boto3-lambda"
-version = "1.43.114"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/a5/63/7e1dcd55ad1b7cf01f7b3bd9960f030d1a70d034ceba5a5fdaebcbcde82b/mypy_boto3_lambda-1.43.114.tar.gz", hash = "sha256:cc9f155bc68bad685271698c8fea52bef9736ccbf421405f751d1590f8d11568", size = 53467, upload-time = "2026-10-14T19:39:38.242Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/e7/f2/9b4386058661e3084b743adaa67c3e0bb308689e36496217ccc1b5b6b7db/mypy_boto3_lambda-1.43.114-py3-none-any.whl", hash = "sha256:1cae5723bbd765af2fc59b45d86877a13e353bcad18137cfc6089117d00d43a3", size = 61902, upload-time = "2026-10-14T19:39:34.548Z" },
-]
-
-[[package]]
 name = "mypy-boto3-secretsmanager"
 version = "1.43.0"
 source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/c6/e0/3b9f954dcce063407224e6601ed5af2d684185387b0572901c5f984fc8f6/mypy_boto3_secretsmanager-1.43.0.tar.gz", hash = "sha256:265ee2fddf9d3e42ae39685625fb7861a539110d8e324372847c0e1cbd666b20", size = 19967, upload-time = "2026-04-29T23:05:45.139Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/4f/93/ae939d61eed240972553395b5e31f780825685b99f0ab4ebe5767430f103/mypy_boto3_secretsmanager-1.43.0-py3-none-any.whl", hash = "sha256:38415cdecb73dd20e485707a7cf456f6dde54ff4b155e7fb255eb001eb47d5bc", size = 27335, upload-time = "2026-04-29T23:05:43.152Z" },
+]
+
+[[package]]
+name = "mypy-boto3-ssm"
+version = "1.43.126"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/75/74/7a4b536330c3e7541e26bd5de6149f21142bd7c3342f1c45363906e57d91/mypy_boto3_ssm-1.43.126.tar.gz", hash = "sha256:57b95fc78393bcc4ee26628101e9e492e0aa5f174fe1a4563372ba8c46b6984c", size = 98677, upload-time = "2026-11-06T23:29:26.251Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/97/85/6b6e99c68557985f654a92f5527bc95fff6ea1f58cb1bd3e74c02b117474/mypy_boto3_ssm-1.43.126-py3-none-any.whl", hash = "sha256:a711d62f511a7fd7ee2fd5cb0f8ca4bffd4b1ffeb25caff7958f8565b1566f74", size = 100345, upload-time = "2026-11-06T23:29:23.768Z" },
 ]
 
 [[package]]
@@ -1355,6 +1371,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/74/26/2fbeedb218a787a5eea551c7532cac4e009f83d689dd2faa0d0353473f86/python_dotenv-1.2.4.tar.gz", hash = "sha256:f0d53e69935a851c0dcc78f3ab7aaccd8cabef0b92382b576b824212902873c0", size = 60824, upload-time = "2026-10-01T05:36:10Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/60/d1/38f3a3405989a89ac18390803e70c6ad7c7760da4f9b83cbeca0c44a0c72/python_dotenv-1.2.4-py3-none-any.whl", hash = "sha256:42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc", size = 23266, upload-time = "2026-10-01T05:36:08.633Z" },
+]
+
+[[package]]
+name = "python-ulid"
+version = "4.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/50/a9/7d7e7e9a43c85c5d7efb44696c623612c5c0b87bdd9447292d0514a5bc59/python_ulid-4.1.0.tar.gz", hash = "sha256:7991ae0b139eed37fd843be81d561c56ec2c7544ef78262a401cd1a31bc41021", size = 111144, upload-time = "2026-10-27T13:01:30.774Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f2/08/68b321b85139f19cbca7b218c71a0a9889aea29bb9c12be7f5203fcbcff9/python_ulid-4.1.0-py3-none-any.whl", hash = "sha256:46992012f74638f286fcaff33904ba2510e51d9018b73af8c3f9b65014d52c1b", size = 14638, upload-time = "2026-10-27T13:01:29.811Z" },
 ]
 
 [[package]]

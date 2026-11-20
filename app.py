@@ -41,6 +41,7 @@ def build_app(code_path: Path = LAMBDA_CODE) -> App:
             code_path=code_path,
             http_api=bff_stack.http_api,
             session_storage=data_stack.session_storage,
+            identities_table=data_stack.identities_table,
             web_client=data_stack.web_client,
             termination_protection=config.termination_protection,
             description=f"BFF Subscriptions Auth Stack ({config.env} - BFF Subscriptions)",

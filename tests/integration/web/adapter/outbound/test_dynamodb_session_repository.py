@@ -1,19 +1,14 @@
-import uuid
 from dataclasses import replace
 from datetime import timedelta
 
 import pytest
-from aws_cdk import Environment
-from aws_cdk.assertions import Template
 from botocore.exceptions import ClientError
 from mypy_boto3_dynamodb.service_resource import DynamoDBServiceResource, Table
 
 from bff_subscriptions.web.adapter.outbound.dynamodb.dynamodb_session_repository import DynamoDbSessionRepository
 from bff_subscriptions.web.domain.model.errors import InternalServerError
 from bff_subscriptions.web.domain.model.session import Session
-from infra.stacks.bff_subscriptions_data_stack import BffSubscriptionsDataStack
-from tests.support.cdk_app import create_app
-from tests.support.factory.config import TEST_ACCOUNT, create_config
+from tests.support.tables import create_table_from_data_stack
 from tests.support.web.stubs import NOW, create_session
 
 pytestmark = pytest.mark.integration
@@ -23,17 +18,7 @@ _LATER = NOW + timedelta(hours=2)
 
 
 def _create_sessions_table(dynamodb: DynamoDBServiceResource) -> Table:
-    # The key schema comes from the synthesized template, so the test follows the deployed table
-    stack = BffSubscriptionsDataStack(
-        create_app(), "BffSubscriptionsData-development", environment_config=create_config(), env=Environment(account=TEST_ACCOUNT)
-    )
-    (table,) = Template.from_stack(stack).find_resources("AWS::DynamoDB::GlobalTable").values()
-    return dynamodb.create_table(
-        TableName=f"sessions-{uuid.uuid4()}",
-        KeySchema=table["Properties"]["KeySchema"],
-        AttributeDefinitions=table["Properties"]["AttributeDefinitions"],
-        BillingMode="PAY_PER_REQUEST",
-    )
+    return create_table_from_data_stack(dynamodb, "SessionsTable")
 
 
 @pytest.fixture
