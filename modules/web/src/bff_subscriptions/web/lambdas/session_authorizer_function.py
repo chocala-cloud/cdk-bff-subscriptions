@@ -21,9 +21,10 @@ def _build_port() -> AuthorizeSessionPort:
     import boto3
     import httpx
 
+    from bff_subscriptions.auth.config.identity_internal_client_config import build_identity_internal_client
     from bff_subscriptions.web.adapter.outbound.cognito.cognito_authorization_server_client import CognitoAuthorizationServerClient
     from bff_subscriptions.web.adapter.outbound.dynamodb.dynamodb_session_repository import DynamoDbSessionRepository
-    from bff_subscriptions.web.adapter.outbound.identity.modulith_identity_client import ModulithIdentityClient
+    from bff_subscriptions.web.adapter.outbound.internal.internal_identity_client import InternalIdentityClient
     from bff_subscriptions.web.adapter.outbound.kms.kms_encryption_client import KmsEncryptionClient
     from bff_subscriptions.web.adapter.outbound.secretsmanager.client_secret import get_client_secret
     from bff_subscriptions.web.config.app_config import read_env
@@ -41,10 +42,7 @@ def _build_port() -> AuthorizeSessionPort:
             http=httpx.Client(timeout=_COGNITO_TIMEOUT_SECONDS),
             read_client_secret=partial(get_client_secret, read_env("COGNITO_CLIENT_SECRET_ARN")),
         ),
-        identity_client=ModulithIdentityClient(
-            identities=dynamodb.Table(read_env("IDENTITIES_TABLE_ARN")),
-            user_pool_id=read_env("COGNITO_USER_POOL_ID"),
-        ),
+        identity_client=InternalIdentityClient(identity_internal_client=build_identity_internal_client(can_create=False)),
     )
 
 

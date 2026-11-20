@@ -9,9 +9,9 @@ from mypy_boto3_dynamodb.service_resource import DynamoDBServiceResource
 from pytest_httpserver import HTTPServer
 from werkzeug import Request, Response
 
-from bff_subscriptions.web.adapter.outbound.identity.modulith_identity_client import ModulithIdentityClient
-from bff_subscriptions.web.domain.model.errors import InternalServerError
-from bff_subscriptions.web.domain.model.identity import Identity, IdTokenClaims
+from bff_subscriptions.auth.adapter.outbound.identity.modulith_identity_client import ModulithIdentityClient
+from bff_subscriptions.auth.domain.model.errors import InternalServerError
+from bff_subscriptions.auth.domain.model.identity import Identity
 
 pytestmark = pytest.mark.integration
 
@@ -95,7 +95,7 @@ def test_create_sends_the_user_id_and_username_and_returns_an_identity_without_p
 
     httpserver.expect_request(_INVOKE_PATH, method="POST").respond_with_handler(respond)
 
-    identity = identity_client.create(IdTokenClaims(subject="sub-ana", username="ana"))
+    identity = identity_client.create("sub-ana", "ana")
 
     assert identity == Identity(identity_id="identity-new", person_id=None)
     assert received == [{"userId": "sub-ana", "username": "ana"}]
@@ -107,11 +107,11 @@ def test_create_failure_is_an_error(httpserver: HTTPServer, identity_client: Mod
     )
 
     with pytest.raises(InternalServerError, match=r"^CreateIdentity failed: Unhandled$"):
-        identity_client.create(IdTokenClaims(subject="sub-ana", username="ana"))
+        identity_client.create("sub-ana", "ana")
 
 
 def test_create_without_the_function_is_an_error(identity_client: ModulithIdentityClient) -> None:
     lookup_only = replace(identity_client, lambda_client=None, create_identity_function_arn=None)
 
     with pytest.raises(InternalServerError, match=r"^identity client was built without the create identity function$"):
-        lookup_only.create(IdTokenClaims(subject="sub-ana", username="ana"))
+        lookup_only.create("sub-ana", "ana")

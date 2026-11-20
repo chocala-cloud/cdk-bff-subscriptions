@@ -5,9 +5,9 @@ from typing import TYPE_CHECKING
 
 from boto3.dynamodb.conditions import Key
 
-from bff_subscriptions.web.domain.model.errors import InternalServerError
-from bff_subscriptions.web.domain.model.identity import Identity, IdTokenClaims
-from bff_subscriptions.web.domain.port.outbound.identity_client import IdentityClient
+from bff_subscriptions.auth.domain.model.errors import InternalServerError
+from bff_subscriptions.auth.domain.model.identity import Identity
+from bff_subscriptions.auth.domain.port.outbound.identity_client import IdentityClient
 
 if TYPE_CHECKING:
     from mypy_boto3_dynamodb.service_resource import Table
@@ -31,10 +31,10 @@ class ModulithIdentityClient(IdentityClient):
         items = response["Items"]
         return _to_identity(items[0]) if items else None
 
-    def create(self, claims: IdTokenClaims) -> Identity:
+    def create(self, subject: str, username: str) -> Identity:
         if self.lambda_client is None or self.create_identity_function_arn is None:
             raise InternalServerError("identity client was built without the create identity function")
-        request = {"userId": claims.subject, "username": claims.username}
+        request = {"userId": subject, "username": username}
         response = self.lambda_client.invoke(FunctionName=self.create_identity_function_arn, Payload=json.dumps(request).encode())
         if response.get("FunctionError"):
             raise InternalServerError(f"CreateIdentity failed: {response['FunctionError']}")

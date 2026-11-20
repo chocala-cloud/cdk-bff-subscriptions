@@ -5,6 +5,7 @@ description = "Web module: the token handler behind the Amplify proxy, its cooki
 requires-python = ">=3.14,<3.15"
 dependencies = [
   "aws-lambda-powertools[parser]>=3.0",
+  "bff-subscriptions-auth",
   "boto3>=1.35",
   "cryptography>=50",
   "httpx>=0.27",

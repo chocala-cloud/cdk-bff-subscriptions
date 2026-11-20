@@ -16,6 +16,20 @@ context, and the routes that map its HTTP paths to Lambda functions.
 | `BffSubscriptionsStage-<env-slug>`        | the `$default` stage: default and per-route throttling, access logs. Deployed after every stack with routes                     |
 | `GithubAccessBffSubscriptions-<env-slug>` | the GitHub Actions deploy and diff roles, deployed locally only                                                                 |
 
+## Modules
+
+The Lambda code is a uv workspace under `modules/`: one hexagon per module, in the `bff_subscriptions`
+namespace package. The artifact (`dist/web/package`) ships every module.
+
+| Module                            | What it owns                                                                                                                            |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `web` (`bff_subscriptions.web`)   | the token handler: the `/auth/*` controllers, the cookie session, the Cognito code flow, the session authorizer and the Lambda handlers |
+| `auth` (`bff_subscriptions.auth`) | the identity mapping, from the IdP subject to the identity, which every entry reuses                                                    |
+
+A module calls another only through the callee's internal inbound adapter (`adapter/inbound/internal/`),
+from an outbound adapter of its own (`adapter/outbound/internal/`). The callee builds that adapter in its
+`config/`, and only the caller's Lambda handlers call that builder. import-linter enforces both rules.
+
 ## Routes
 
 | Stack                            | Routes                                                                                                  | Authorizer | Target                                     |

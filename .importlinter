@@ -65,6 +65,9 @@ forbidden_modules =
     bff_subscriptions.*.common.util.adapter.http
     bff_subscriptions.*.domain.port.inbound
     bff_subscriptions.*.domain.usecase
+# A module calls another through the callee's internal inbound adapter
+ignore_imports =
+    bff_subscriptions.web.adapter.outbound.internal.** -> bff_subscriptions.auth.adapter.inbound.internal.**
 
 [importlinter:contract:lambdas]
 name = Only the lambdas wire
@@ -97,3 +100,40 @@ modules =
     tests.functional
     tests.packaging
     tests.infra
+
+[importlinter:contract:auth-without-web]
+name = Auth never depends on web
+type = forbidden
+source_modules =
+    bff_subscriptions.auth
+forbidden_modules =
+    bff_subscriptions.web
+
+[importlinter:contract:web-through-internal-client]
+name = Web reaches auth only through its internal client and its config
+type = forbidden
+source_modules =
+    bff_subscriptions.web
+forbidden_modules =
+    bff_subscriptions.auth.domain
+    bff_subscriptions.auth.adapter.outbound
+allow_indirect_imports = True
+
+[importlinter:contract:web-domain-without-auth]
+name = Web domain knows nothing of auth
+type = forbidden
+source_modules =
+    bff_subscriptions.web.domain
+forbidden_modules =
+    bff_subscriptions.auth
+
+[importlinter:contract:web-lambdas-wire-auth]
+name = Only the web lambdas wire auth
+type = forbidden
+source_modules =
+    bff_subscriptions.web.adapter
+    bff_subscriptions.web.common
+    bff_subscriptions.web.config
+    bff_subscriptions.web.domain
+forbidden_modules =
+    bff_subscriptions.auth.config

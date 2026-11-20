@@ -1,5 +1,5 @@
 [run]
-source = ["modules/web/src/bff_subscriptions/web", "infra"]
+source = ["modules/auth/src/bff_subscriptions/auth", "modules/web/src/bff_subscriptions/web", "infra"]
 branch = true
 omit = ["*/lambdas/*"]
 
