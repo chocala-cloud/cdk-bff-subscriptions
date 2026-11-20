@@ -5,6 +5,7 @@ import socket
 import subprocess
 import time
 from collections.abc import Iterator
+from importlib.util import cache_from_source
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -19,6 +20,7 @@ _ZIP = _ROOT / "dist" / "bff_subscriptions.zip"
 _SOURCE = _ROOT / "src" / "bff_subscriptions"
 _EVENTS = Path(__file__).resolve().parent / "events"
 _LAMBDA_IMAGE = "public.ecr.aws/lambda/python:3.14"
+_UNCHECKED_HASH = 0b01  # PEP 552 flags: hash-based, the source is never checked
 # Building a port needs every variable, but no AWS call happens before these answers
 _ENVIRONMENT = {
     "AWS_DEFAULT_REGION": "eu-west-1",
@@ -74,6 +76,15 @@ def _elf_machine(path: Path) -> int:
     return int.from_bytes(header[18:20], "little")
 
 
+def _read_pyc_flags(module: Path) -> int | None:
+    bytecode = Path(cache_from_source(str(module)))
+    if not bytecode.is_file():
+        return None
+    with bytecode.open("rb") as file:
+        header = file.read(8)
+    return int.from_bytes(header[4:8], "little")
+
+
 @pytest.fixture
 def package() -> Path:
     if not _PACKAGE.is_dir():
@@ -119,6 +130,23 @@ def test_artifact_has_no_build_or_test_dependencies(package: Path) -> None:
     shipped = {path.name for path in package.iterdir()}
 
     assert not shipped & {"aws_cdk", "constructs", "jsii", "pytest", "_pytest", "mypy", "ruff"}
+
+
+def test_artifact_leaves_the_aws_sdk_to_the_lambda_runtime(package: Path) -> None:
+    assert (package / "aws_lambda_powertools").is_dir(), "no runtime dependencies: wrong directory?"
+
+    shipped = {path.name for path in package.iterdir()}
+
+    assert not shipped & {"boto3", "botocore", "s3transfer", "urllib3", "dateutil", "six.py"}
+
+
+def test_every_module_ships_bytecode_that_never_checks_its_source(package: Path) -> None:
+    modules = list(package.rglob("*.py"))
+    assert modules, "no module found: the bytecode check would be vacuous"
+
+    flags = {str(module.relative_to(package)): _read_pyc_flags(module) for module in modules}
+
+    assert set(flags.values()) == {_UNCHECKED_HASH}, {name: flag for name, flag in flags.items() if flag != _UNCHECKED_HASH}
 
 
 def test_native_extensions_are_built_for_arm64(package: Path) -> None:
