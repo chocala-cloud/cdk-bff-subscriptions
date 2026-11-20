@@ -1,7 +1,7 @@
 [run]
-source = ["src/bff_subscriptions", "infra"]
+source = ["modules/auth/src/bff_subscriptions/auth", "modules/web/src/bff_subscriptions/web", "infra"]
 branch = true
-omit = ["src/bff_subscriptions/lambdas/*"]
+omit = ["*/lambdas/*"]
 
 [report]
 fail_under = 90

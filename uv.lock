@@ -2,6 +2,13 @@ version = 1
 revision = 3
 requires-python = "==3.14.*"
 
+[manifest]
+members = [
+    "bff-subscriptions-auth",
+    "bff-subscriptions-web",
+    "cdk-bff-subscriptions",
+]
+
 [[package]]
 name = "annotated-doc"
 version = "0.0.5"
@@ -180,6 +187,42 @@ parser = [
 ]
 
 [[package]]
+name = "bff-subscriptions-auth"
+version = "0.1.0"
+source = { editable = "modules/auth" }
+dependencies = [
+    { name = "boto3" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "boto3", specifier = ">=1.35" }]
+
+[[package]]
+name = "bff-subscriptions-web"
+version = "0.1.0"
+source = { editable = "modules/web" }
+dependencies = [
+    { name = "aws-lambda-powertools", extra = ["parser"] },
+    { name = "bff-subscriptions-auth" },
+    { name = "boto3" },
+    { name = "cryptography" },
+    { name = "httpx" },
+    { name = "pydantic" },
+    { name = "pyjwt", extra = ["crypto"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aws-lambda-powertools", extras = ["parser"], specifier = ">=3.0" },
+    { name = "bff-subscriptions-auth", editable = "modules/auth" },
+    { name = "boto3", specifier = ">=1.35" },
+    { name = "cryptography", specifier = ">=50" },
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "pydantic", specifier = ">=2.14.1" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10" },
+]
+
+[[package]]
 name = "boto3"
 version = "1.43.114"
 source = { registry = "https://pypi.org/simple" }
@@ -259,14 +302,10 @@ wheels = [
 [[package]]
 name = "cdk-bff-subscriptions"
 version = "0.1.0"
-source = { editable = "." }
+source = { virtual = "." }
 dependencies = [
-    { name = "aws-lambda-powertools", extra = ["parser"] },
-    { name = "boto3" },
-    { name = "cryptography" },
-    { name = "httpx" },
-    { name = "pydantic" },
-    { name = "pyjwt", extra = ["crypto"] },
+    { name = "bff-subscriptions-auth" },
+    { name = "bff-subscriptions-web" },
 ]
 
 [package.dev-dependencies]
@@ -295,12 +334,8 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aws-lambda-powertools", extras = ["parser"], specifier = ">=3.0" },
-    { name = "boto3", specifier = ">=1.35" },
-    { name = "cryptography", specifier = ">=50" },
-    { name = "httpx", specifier = ">=0.27" },
-    { name = "pydantic", specifier = ">=2.14.1" },
-    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10" },
+    { name = "bff-subscriptions-auth", editable = "modules/auth" },
+    { name = "bff-subscriptions-web", editable = "modules/web" },
 ]
 
 [package.metadata.requires-dev]

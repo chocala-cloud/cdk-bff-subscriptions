@@ -1,0 +1,21 @@
+[project]
+name = "bff-subscriptions-web"
+version = "0.1.0"
+description = "Web module: the token handler behind the Amplify proxy, its cookie session and the session authorizer"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+  "aws-lambda-powertools[parser]>=3.0",
+  "bff-subscriptions-auth",
+  "boto3>=1.35",
+  "cryptography>=50",
+  "httpx>=0.27",
+  "pydantic>=2.14.1",
+  "pyjwt[crypto]>=2.10",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "bff_subscriptions.web"

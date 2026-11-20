@@ -4,7 +4,7 @@ from pathlib import Path
 from aws_cdk import Environment
 
 from infra.config.environment import EnvironmentConfig
-from infra.stacks.bff_subscriptions_auth_routes_stack import BffSubscriptionsAuthRoutesStack
+from infra.stacks.bff_subscriptions_auth_stack import BffSubscriptionsAuthStack
 from infra.stacks.bff_subscriptions_cloudwatch_stack import BffSubscriptionsCloudWatchStack
 from infra.stacks.bff_subscriptions_data_stack import BffSubscriptionsDataStack
 from infra.stacks.bff_subscriptions_identity_routes_stack import BffSubscriptionsIdentityRoutesStack
@@ -18,7 +18,7 @@ from tests.support.factory.config import TEST_ACCOUNT
 class BffStacks:
     data: BffSubscriptionsDataStack
     bff: BffSubscriptionsStack
-    auth_routes: BffSubscriptionsAuthRoutesStack
+    auth: BffSubscriptionsAuthStack
     identity_routes: BffSubscriptionsIdentityRoutesStack
     stage: BffSubscriptionsStageStack
     cloudwatch: BffSubscriptionsCloudWatchStack
@@ -28,22 +28,16 @@ def create_stacks(config: EnvironmentConfig, code_path: Path) -> BffStacks:
     app = create_app()
     env = Environment(account=TEST_ACCOUNT, region=config.region)
     data = BffSubscriptionsDataStack(app, f"BffSubscriptionsData-{config.env_slug}", environment_config=config, env=env)
-    bff = BffSubscriptionsStack(
+    bff = BffSubscriptionsStack(app, f"BffSubscriptions-{config.env_slug}", environment_config=config, env=env)
+    auth = BffSubscriptionsAuthStack(
         app,
-        f"BffSubscriptions-{config.env_slug}",
+        f"BffSubscriptionsAuth-{config.env_slug}",
         environment_config=config,
         env=env,
         code_path=code_path,
+        http_api=bff.http_api,
         session_storage=data.session_storage,
         web_client=data.web_client,
-    )
-    auth_routes = BffSubscriptionsAuthRoutesStack(
-        app,
-        f"BffSubscriptionsAuthRoutes-{config.env_slug}",
-        environment_config=config,
-        env=env,
-        http_api=bff.http_api,
-        authentication_function=bff.authentication_function,
     )
     identity_routes = BffSubscriptionsIdentityRoutesStack(
         app,
@@ -51,7 +45,7 @@ def create_stacks(config: EnvironmentConfig, code_path: Path) -> BffStacks:
         environment_config=config,
         env=env,
         http_api=bff.http_api,
-        session_authorizer=bff.session_authorizer,
+        session_authorizer=auth.session_authorizer,
     )
     stage = BffSubscriptionsStageStack(
         app,
@@ -59,21 +53,21 @@ def create_stacks(config: EnvironmentConfig, code_path: Path) -> BffStacks:
         environment_config=config,
         env=env,
         http_api=bff.http_api,
-        route_throttles=auth_routes.route_throttles,
+        route_throttles=auth.route_throttles,
     )
-    stage.add_stack_dependency(auth_routes)
+    stage.add_stack_dependency(auth)
     stage.add_stack_dependency(identity_routes)
     cloudwatch = BffSubscriptionsCloudWatchStack(
         app,
         f"BffSubscriptionsCloudWatch-{config.env_slug}",
         environment_config=config,
         env=env,
-        functions=bff.functions,
+        functions=auth.functions,
     )
     return BffStacks(
         data=data,
         bff=bff,
-        auth_routes=auth_routes,
+        auth=auth,
         identity_routes=identity_routes,
         stage=stage,
         cloudwatch=cloudwatch,

@@ -10,12 +10,12 @@ from tests.support.stacks import create_stacks
 pytestmark = pytest.mark.infra
 
 
-def _bff_output(output_name: str) -> dict[str, Any]:
-    return {"Fn::GetStackOutput": {"StackName": "BffSubscriptions-development", "Region": "eu-west-1", "OutputName": output_name}}
+def _output(stack_name: str, output_name: str) -> dict[str, Any]:
+    return {"Fn::GetStackOutput": {"StackName": stack_name, "Region": "eu-west-1", "OutputName": output_name}}
 
 
-_HTTP_API_ID = _bff_output("PublishOutputRefHttpApiF5A9A8A73B77AB98")
-_SESSION_AUTHORIZER_ID = _bff_output("PublishOutputRefSessionAuthorizer151275557C5D6BB9")
+_HTTP_API_ID = _output("BffSubscriptions-development", "PublishOutputRefHttpApiF5A9A8A73B77AB98")
+_SESSION_AUTHORIZER_ID = _output("BffSubscriptionsAuth-development", "PublishOutputRefSessionAuthorizer151275557C5D6BB9")
 
 
 def _ssm(template: Template, path: str) -> dict[str, str]:

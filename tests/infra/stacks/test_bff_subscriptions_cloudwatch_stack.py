@@ -13,10 +13,10 @@ from tests.support.stacks import create_stacks
 pytestmark = pytest.mark.infra
 
 _DASHBOARD = "LambdaDashboard37109804"
-_AUTHENTICATION_FUNCTION = "<BffSubscriptions-development:eu-west-1:PublishOutputRefAuthenticationFunction0FEDB908444717FB>"
-_AUTHORIZATION_FUNCTION = "<BffSubscriptions-development:eu-west-1:PublishOutputRefAuthorizationSessionFunction2E99C15EC91AF417>"
-_AUTHENTICATION_LOG_GROUP = "<BffSubscriptions-development:eu-west-1:PublishOutputRefAuthenticationLambdaLogGroup19222ECD69F3AF7F>"
-_AUTHORIZATION_LOG_GROUP = "<BffSubscriptions-development:eu-west-1:PublishOutputRefAuthorizationLambdaLogGroupA5EAC65C35FE6209>"
+_AUTHENTICATION_FUNCTION = "<BffSubscriptionsAuth-development:eu-west-1:PublishOutputRefAuthenticationFunction0FEDB908444717FB>"
+_AUTHORIZATION_FUNCTION = "<BffSubscriptionsAuth-development:eu-west-1:PublishOutputRefAuthorizationSessionFunction2E99C15EC91AF417>"
+_AUTHENTICATION_LOG_GROUP = "<BffSubscriptionsAuth-development:eu-west-1:PublishOutputRefAuthenticationLambdaLogGroup19222ECD69F3AF7F>"
+_AUTHORIZATION_LOG_GROUP = "<BffSubscriptionsAuth-development:eu-west-1:PublishOutputRefAuthorizationLambdaLogGroupA5EAC65C35FE6209>"
 _COLD_START_QUERY = (
     f"SOURCE '{_AUTHENTICATION_LOG_GROUP}' | SOURCE '{_AUTHORIZATION_LOG_GROUP}'"
     ' | filter type = "platform.report" and ispresent(record.metrics.initDurationMs)\n'

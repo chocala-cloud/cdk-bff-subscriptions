@@ -21,7 +21,7 @@ paths:
 - No caches on a job that assumes a role (setup-uv `enable-cache: false`, setup-node
   `package-manager-cache: false`): zizmor reports cache poisoning on tag-triggered deploys.
 - `set -o pipefail` before piping a command into `tee`, so a failed `cdk diff` fails the step.
-- `make package` runs before any synth, diff or deploy: `Code.from_asset(dist/package)` needs it.
+- `make package` runs before any synth, diff or deploy: `Code.from_asset(dist/web/package)` needs it.
 - Workflows select only `BffSubscriptions*-<env-slug>`; the access stack stays outside that selector.
 - actionlint and zizmor run through pre-commit (locally and in CI): fix their findings, never ignore
   one without a one-line reason.
