@@ -14,7 +14,15 @@ from aws_cdk.aws_cognito import (
     UserPoolClient,
     UserPoolClientIdentityProvider,
 )
-from aws_cdk.aws_dynamodb import Attribute, AttributeType, Billing, TableV2
+from aws_cdk.aws_dynamodb import (
+    Attribute,
+    AttributeType,
+    Billing,
+    GlobalSecondaryIndexPropsV2,
+    PointInTimeRecoverySpecification,
+    ProjectionType,
+    TableV2,
+)
 from aws_cdk.aws_kms import Key
 from aws_cdk.aws_secretsmanager import Secret, SecretStringGenerator
 from aws_cdk.aws_ssm import StringParameter
@@ -41,6 +49,7 @@ class WebClient:
 
 class BffSubscriptionsDataStack(Stack):
     session_storage: SessionStorage
+    identities_table: TableV2
     web_client: WebClient
 
     def __init__(self, scope: Construct, construct_id: str, *, environment_config: EnvironmentConfig, **kwargs: Any) -> None:
@@ -74,6 +83,24 @@ class BffSubscriptionsDataStack(Stack):
             removal_policy=RemovalPolicy.DESTROY,
         )
         self.session_storage = SessionStorage(table=sessions_table, key=session_key, login_state_secret=login_state_secret)
+
+        self.identities_table = TableV2(
+            self,
+            "IdentitiesTable",
+            partition_key=Attribute(name="providerSubject", type=AttributeType.STRING),
+            global_secondary_indexes=[
+                GlobalSecondaryIndexPropsV2(
+                    index_name="byIdentityId",
+                    partition_key=Attribute(name="identityId", type=AttributeType.STRING),
+                    projection_type=ProjectionType.INCLUDE,
+                    non_key_attributes=["personId", "status"],
+                )
+            ],
+            billing=Billing.on_demand(),
+            deletion_protection=True,
+            point_in_time_recovery_specification=PointInTimeRecoverySpecification(point_in_time_recovery_enabled=True),
+            removal_policy=RemovalPolicy.RETAIN,
+        )
 
         self.web_client = self._create_web_client(environment_config)
 

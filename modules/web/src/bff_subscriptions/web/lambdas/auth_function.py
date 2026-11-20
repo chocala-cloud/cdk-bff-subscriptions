@@ -120,7 +120,7 @@ def _build_complete_login_port() -> CompleteLoginPort:
             jwks_client=jwt.PyJWKClient(f"{issuer}/.well-known/jwks.json"),
             issuer=issuer,
         ),
-        identity_client=InternalIdentityClient(identity_internal_client=build_identity_internal_client(can_create=True)),
+        identity_client=InternalIdentityClient(identity_internal_client=build_identity_internal_client()),
         session_repository=DynamoDbSessionRepository(table=dynamodb.Table(read_env("SESSIONS_TABLE_NAME"))),
     )
 
@@ -163,7 +163,7 @@ def _build_refresh_session_port() -> RefreshSessionPort:
             http=httpx.Client(timeout=_COGNITO_TIMEOUT_SECONDS),
             read_client_secret=partial(get_client_secret, read_env("COGNITO_CLIENT_SECRET_ARN")),
         ),
-        identity_client=InternalIdentityClient(identity_internal_client=build_identity_internal_client(can_create=False)),
+        identity_client=InternalIdentityClient(identity_internal_client=build_identity_internal_client()),
     )
 
 

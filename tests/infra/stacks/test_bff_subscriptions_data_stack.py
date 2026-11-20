@@ -31,8 +31,13 @@ def _synth(config: EnvironmentConfig) -> Template:
 
 def _replicas(template: Template) -> list[dict[str, Any]]:
     tables = template.find_resources("AWS::DynamoDB::GlobalTable")
-    assert tables, "no sessions table in the template: the replica assertions would be vacuous"
+    assert tables, "no table in the template: the replica assertions would be vacuous"
     return [replica for table in tables.values() for replica in table["Properties"]["Replicas"]]
+
+
+def _table(template: Template, logical_id: str) -> dict[str, Any]:
+    properties: dict[str, Any] = template.to_json()["Resources"][logical_id]["Properties"]
+    return properties
 
 
 def _ssm_parameter(template: Template, path: str) -> str:
@@ -57,36 +62,65 @@ def dev() -> Template:
     return _synth(create_config())
 
 
-def test_owns_one_table_one_key_and_its_alias(dev: Template) -> None:
-    dev.resource_count_is("AWS::DynamoDB::GlobalTable", 1)
+def test_owns_two_tables_one_key_and_its_alias(dev: Template) -> None:
+    dev.resource_count_is("AWS::DynamoDB::GlobalTable", 2)
     dev.resource_count_is("AWS::KMS::Key", 1)
     dev.resource_count_is("AWS::KMS::Alias", 1)
 
 
 def test_sessions_table_is_keyed_by_session_id_only(dev: Template) -> None:
-    dev.has_resource_properties(
-        "AWS::DynamoDB::GlobalTable",
-        {
-            "KeySchema": [{"AttributeName": "sessionId", "KeyType": "HASH"}],
-            "AttributeDefinitions": [{"AttributeName": "sessionId", "AttributeType": "S"}],
-        },
+    sessions = _table(dev, "SessionsTable7C302024")
+
+    assert (sessions["KeySchema"], sessions["AttributeDefinitions"]) == (
+        [{"AttributeName": "sessionId", "KeyType": "HASH"}],
+        [{"AttributeName": "sessionId", "AttributeType": "S"}],
     )
 
 
 def test_sessions_table_has_no_secondary_index(dev: Template) -> None:
-    dev.has_resource_properties("AWS::DynamoDB::GlobalTable", {"GlobalSecondaryIndexes": Match.absent()})
+    assert "GlobalSecondaryIndexes" not in _table(dev, "SessionsTable7C302024")
 
 
 def test_sessions_expire_through_ttl(dev: Template) -> None:
-    dev.has_resource_properties("AWS::DynamoDB::GlobalTable", {"TimeToLiveSpecification": {"AttributeName": "ttl", "Enabled": True}})
+    assert _table(dev, "SessionsTable7C302024")["TimeToLiveSpecification"] == {"AttributeName": "ttl", "Enabled": True}
 
 
-def test_sessions_table_is_billed_on_demand(dev: Template) -> None:
-    dev.has_resource_properties("AWS::DynamoDB::GlobalTable", {"BillingMode": "PAY_PER_REQUEST"})
+def test_identities_table_is_keyed_by_the_provider_subject(dev: Template) -> None:
+    identities = _table(dev, "IdentitiesTableCD62DAD4")
+
+    assert (identities["KeySchema"], identities["AttributeDefinitions"]) == (
+        [{"AttributeName": "providerSubject", "KeyType": "HASH"}],
+        [{"AttributeName": "providerSubject", "AttributeType": "S"}, {"AttributeName": "identityId", "AttributeType": "S"}],
+    )
+
+
+def test_identities_are_found_by_identity_id_with_their_person_and_status(dev: Template) -> None:
+    assert _table(dev, "IdentitiesTableCD62DAD4")["GlobalSecondaryIndexes"] == [
+        {
+            "IndexName": "byIdentityId",
+            "KeySchema": [{"AttributeName": "identityId", "KeyType": "HASH"}],
+            "Projection": {"NonKeyAttributes": ["personId", "status"], "ProjectionType": "INCLUDE"},
+        }
+    ]
+
+
+def test_identities_never_expire(dev: Template) -> None:
+    assert "TimeToLiveSpecification" not in _table(dev, "IdentitiesTableCD62DAD4")
+
+
+def test_identities_can_be_restored_to_any_point_in_time(dev: Template) -> None:
+    replicas = _table(dev, "IdentitiesTableCD62DAD4")["Replicas"]
+
+    assert [replica["PointInTimeRecoverySpecification"] for replica in replicas] == [{"PointInTimeRecoveryEnabled": True}]
+
+
+@pytest.mark.parametrize("logical_id", ["SessionsTable7C302024", "IdentitiesTableCD62DAD4"], ids=["sessions", "identities"])
+def test_table_is_billed_on_demand(dev: Template, logical_id: str) -> None:
+    assert _table(dev, logical_id)["BillingMode"] == "PAY_PER_REQUEST"
 
 
 def test_every_replica_is_protected_from_deletion(dev: Template) -> None:
-    assert [replica["DeletionProtectionEnabled"] for replica in _replicas(dev)] == [True]
+    assert [replica["DeletionProtectionEnabled"] for replica in _replicas(dev)] == [True, True]
 
 
 @pytest.mark.parametrize("resource_type", ["AWS::DynamoDB::GlobalTable", "AWS::KMS::Key", "AWS::Cognito::UserPoolClient"])
@@ -307,7 +341,7 @@ def test_the_secret_reader_can_only_describe_clients_of_this_pool(dev: Template)
 def test_resources_are_tagged(dev: Template) -> None:
     dev.has_resource_properties("AWS::KMS::Key", {"Tags": _TAGS})
     dev.has_resource_properties("AWS::SecretsManager::Secret", {"Tags": _TAGS})
-    assert [replica["Tags"] for replica in _replicas(dev)] == [_TAGS]
+    assert [replica["Tags"] for replica in _replicas(dev)] == [_TAGS, _TAGS]
 
 
 def test_logical_ids_never_change(dev: Template) -> None:
@@ -321,6 +355,7 @@ def test_logical_ids_never_change(dev: Template) -> None:
         "BffSubscriptionsUserPoolClientDescribeCognitoUserPoolClientB3DC277F",
         "BffSubscriptionsUserPoolClientDescribeCognitoUserPoolClientCustomResourcePolicy90E6A5A9",
         "BffSubscriptionsUserPoolClientE0AE49AD",
+        "IdentitiesTableCD62DAD4",
         "LoginStateSecretBE3E3CC6",
         "SessionKey0FE01E29",
         "SessionKeyAliasE94A08C0",

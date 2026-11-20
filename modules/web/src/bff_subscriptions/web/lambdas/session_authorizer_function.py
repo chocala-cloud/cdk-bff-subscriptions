@@ -42,7 +42,7 @@ def _build_port() -> AuthorizeSessionPort:
             http=httpx.Client(timeout=_COGNITO_TIMEOUT_SECONDS),
             read_client_secret=partial(get_client_secret, read_env("COGNITO_CLIENT_SECRET_ARN")),
         ),
-        identity_client=InternalIdentityClient(identity_internal_client=build_identity_internal_client(can_create=False)),
+        identity_client=InternalIdentityClient(identity_internal_client=build_identity_internal_client()),
     )
 
 
