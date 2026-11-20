@@ -9,12 +9,12 @@ include_external_packages = True
 name = Domain is pure
 type = forbidden
 source_modules =
-    bff_subscriptions.domain
+    bff_subscriptions.*.domain
 forbidden_modules =
-    bff_subscriptions.adapter
-    bff_subscriptions.common.util.adapter
-    bff_subscriptions.config
-    bff_subscriptions.lambdas
+    bff_subscriptions.*.adapter
+    bff_subscriptions.*.common.util.adapter
+    bff_subscriptions.*.config
+    bff_subscriptions.*.lambdas
     boto3
     botocore
     httpx
@@ -25,56 +25,56 @@ forbidden_modules =
 name = Domain services are pure
 type = forbidden
 source_modules =
-    bff_subscriptions.domain.service
+    bff_subscriptions.*.domain.service
 forbidden_modules =
-    bff_subscriptions.domain.port
-    bff_subscriptions.domain.usecase
+    bff_subscriptions.*.domain.port
+    bff_subscriptions.*.domain.usecase
 
 [importlinter:contract:common]
 name = Common utilities depend on nothing of ours
 type = forbidden
 source_modules =
-    bff_subscriptions.common
+    bff_subscriptions.*.common
 forbidden_modules =
-    bff_subscriptions.adapter
-    bff_subscriptions.config
-    bff_subscriptions.domain
-    bff_subscriptions.lambdas
+    bff_subscriptions.*.adapter
+    bff_subscriptions.*.config
+    bff_subscriptions.*.domain
+    bff_subscriptions.*.lambdas
 
 [importlinter:contract:inbound]
 name = Inbound side sees only inbound ports
 type = forbidden
 source_modules =
-    bff_subscriptions.adapter.inbound
-    bff_subscriptions.domain.model
-    bff_subscriptions.domain.port.inbound
+    bff_subscriptions.*.adapter.inbound
+    bff_subscriptions.*.domain.model
+    bff_subscriptions.*.domain.port.inbound
 forbidden_modules =
-    bff_subscriptions.adapter.outbound
-    bff_subscriptions.domain.port.outbound
-    bff_subscriptions.domain.usecase
+    bff_subscriptions.*.adapter.outbound
+    bff_subscriptions.*.domain.port.outbound
+    bff_subscriptions.*.domain.usecase
 
 [importlinter:contract:outbound]
 name = Outbound side sees only outbound ports
 type = forbidden
 source_modules =
-    bff_subscriptions.adapter.outbound
-    bff_subscriptions.domain.model
-    bff_subscriptions.domain.port.outbound
+    bff_subscriptions.*.adapter.outbound
+    bff_subscriptions.*.domain.model
+    bff_subscriptions.*.domain.port.outbound
 forbidden_modules =
-    bff_subscriptions.adapter.inbound
-    bff_subscriptions.common.util.adapter.http
-    bff_subscriptions.domain.port.inbound
-    bff_subscriptions.domain.usecase
+    bff_subscriptions.*.adapter.inbound
+    bff_subscriptions.*.common.util.adapter.http
+    bff_subscriptions.*.domain.port.inbound
+    bff_subscriptions.*.domain.usecase
 
 [importlinter:contract:lambdas]
 name = Only the lambdas wire
 type = forbidden
 source_modules =
-    bff_subscriptions.domain
-    bff_subscriptions.adapter
-    bff_subscriptions.config
+    bff_subscriptions.*.domain
+    bff_subscriptions.*.adapter
+    bff_subscriptions.*.config
 forbidden_modules =
-    bff_subscriptions.lambdas
+    bff_subscriptions.*.lambdas
 
 [importlinter:contract:unit-no-io]
 name = Unit tests do no I/O
@@ -82,7 +82,7 @@ type = forbidden
 source_modules =
     tests.unit
 forbidden_modules =
-    bff_subscriptions.lambdas
+    bff_subscriptions.*.lambdas
     testcontainers
     docker
     respx

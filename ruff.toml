@@ -1,6 +1,6 @@
 line-length = 150
 target-version = "py314"
-src = ["src", "infra", "tests"]
+src = ["modules/web/src", "infra", "tests"]
 
 [lint]
 select = ["E", "F", "I", "N", "B", "UP", "SIM", "RUF", "PT", "ANN", "S", "C901", "PLR"]

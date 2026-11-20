@@ -8,12 +8,7 @@ authors = [
 ]
 requires-python = ">=3.14,<3.15"
 dependencies = [
-  "aws-lambda-powertools[parser]>=3.0",
-  "boto3>=1.35",
-  "cryptography>=50",
-  "httpx>=0.27",
-  "pydantic>=2.14.1",
-  "pyjwt[crypto]>=2.10",
+  "bff-subscriptions-web",
 ]
 
 [dependency-groups]
@@ -38,16 +33,17 @@ dev = [
 ]
 
 [tool.uv]
+package = false
 default-groups = ["infra", "test", "dev"]
 
+[tool.uv.workspace]
+members = ["modules/*"]
+
+[tool.uv.sources]
+bff-subscriptions-web = { workspace = true }
+
 [tool.mutmut]
-source_paths = ["src/bff_subscriptions/", "infra/"]
+# mutmut 3 only maps mutants under ./, src/ or source/: the modules/<m>/src workspace layout is out of its reach
+source_paths = ["infra/"]
 # mutmut copies pyproject.toml into mutants/ on its own, but not pytest.toml
-also_copy = ["app.py", "cdk.json", "tests/", "pytest.toml"]
-
-[build-system]
-requires = ["uv_build>=0.13.1,<0.14"]
-build-backend = "uv_build"
-
-[tool.uv.build-backend]
-module-name = "bff_subscriptions"
+also_copy = ["app.py", "cdk.json", "tests/", "pytest.toml", "modules/"]

@@ -209,7 +209,7 @@ def test_authentication_function_runs_the_artifact_on_python_314_arm64(dev: Temp
     properties = _function(dev, _AUTHENTICATION)["Properties"]
 
     assert (properties["Handler"], properties["Runtime"], properties["Architectures"]) == (
-        "bff_subscriptions.lambdas.auth_function.handler",
+        "bff_subscriptions.web.lambdas.auth_function.handler",
         "python3.14",
         ["arm64"],
     )
@@ -221,7 +221,7 @@ def test_authorizer_function_runs_the_artifact_on_python_314_arm64_within_the_ap
     properties = _function(dev, _AUTHORIZATION)["Properties"]
 
     assert (properties["Handler"], properties["Runtime"], properties["Architectures"]) == (
-        "bff_subscriptions.lambdas.session_authorizer_function.handler",
+        "bff_subscriptions.web.lambdas.session_authorizer_function.handler",
         "python3.14",
         ["arm64"],
     )

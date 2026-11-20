@@ -40,7 +40,7 @@ mutation:
 	rm -rf mutants && uv run mutmut run --max-children 1 $(MUTANTS) && uv run mutmut results
 package:
 	scripts/build_artifact.sh
-# Code.from_asset(dist/package) needs the directory to exist
+# Code.from_asset(dist/web/package) needs the directory to exist
 synth: package
 	$(CDK) synth --quiet
 check: check-format typecheck lint-arch conventions coverage synth

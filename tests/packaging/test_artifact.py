@@ -15,9 +15,9 @@ import pytest
 pytestmark = pytest.mark.packaging
 
 _ROOT = Path(__file__).resolve().parents[2]
-_PACKAGE = _ROOT / "dist" / "package"
-_ZIP = _ROOT / "dist" / "bff_subscriptions.zip"
-_SOURCE = _ROOT / "src" / "bff_subscriptions"
+_PACKAGE = _ROOT / "dist" / "web" / "package"
+_ZIP = _ROOT / "dist" / "web" / "bff_subscriptions_web.zip"
+_SOURCES = sorted(_ROOT.glob("modules/*/src/bff_subscriptions"))
 _EVENTS = Path(__file__).resolve().parent / "events"
 _LAMBDA_IMAGE = "public.ecr.aws/lambda/python:3.14"
 _UNCHECKED_HASH = 0b01  # PEP 552 flags: hash-based, the source is never checked
@@ -88,7 +88,7 @@ def _read_pyc_flags(module: Path) -> int | None:
 @pytest.fixture
 def package() -> Path:
     if not _PACKAGE.is_dir():
-        _skip_or_fail("dist/package is missing: run make package")
+        _skip_or_fail("dist/web/package is missing: run make package")
     return _PACKAGE
 
 
@@ -120,8 +120,12 @@ def lambda_runtime(package: Path, request: pytest.FixtureRequest) -> Iterator[st
     subprocess.run([docker, "rm", "--force", container], capture_output=True, check=False)
 
 
-def test_artifact_ships_the_whole_runtime_package(package: Path) -> None:
-    assert _python_files(package / "bff_subscriptions") == _python_files(_SOURCE)
+def test_artifact_ships_every_workspace_module_under_the_namespace_package(package: Path) -> None:
+    assert _SOURCES, "no workspace module found: the comparison would be vacuous"
+
+    sources = set().union(*(_python_files(source) for source in _SOURCES))
+
+    assert _python_files(package / "bff_subscriptions") == sources
 
 
 def test_artifact_has_no_build_or_test_dependencies(package: Path) -> None:
@@ -173,7 +177,7 @@ def test_artifact_ships_pyjwt_with_its_crypto_backend(package: Path) -> None:
     assert (package / "cryptography").is_dir()
 
 
-@pytest.mark.parametrize("lambda_runtime", ["bff_subscriptions.lambdas.auth_function.handler"], indirect=True)
+@pytest.mark.parametrize("lambda_runtime", ["bff_subscriptions.web.lambdas.auth_function.handler"], indirect=True)
 def test_callback_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None:
     event = json.loads((_EVENTS / "http_api_v2_auth_callback_without_code.json").read_text())
 
@@ -183,7 +187,7 @@ def test_callback_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None
     assert response["cookies"] == ["__Host-avl-login=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"]
 
 
-@pytest.mark.parametrize("lambda_runtime", ["bff_subscriptions.lambdas.session_authorizer_function.handler"], indirect=True)
+@pytest.mark.parametrize("lambda_runtime", ["bff_subscriptions.web.lambdas.session_authorizer_function.handler"], indirect=True)
 def test_session_authorizer_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None:
     event = json.loads((_EVENTS / "api_gateway_authorizer_v2_session_without_session_cookie.json").read_text())
 

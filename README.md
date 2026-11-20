@@ -103,7 +103,7 @@ Secrets Manager: `avila-labs/<env-slug>/cdk-bff-subscriptions/cognito/client-sec
 | `make install`                           | `uv sync` and the pre-commit hooks                                                                          |
 | `make check`                             | pre-commit, mypy, import-linter, complexipy, coverage, synth                                                |
 | `make test-int test-func`                | integration and functional layers (Docker)                                                                  |
-| `make test-pkg`                          | builds `dist/package` and runs it in the arm64 Lambda image (Docker)                                        |
+| `make test-pkg`                          | builds `dist/web/package` and runs it in the arm64 Lambda image (Docker)                                    |
 | `make diff-dev`, `make diff-prod`        | `cdk diff` of every stack but the access one                                                                |
 | `make deploy-dev`                        | deploys every stack but the access one to dev; `make deploy-prod` is run by the owner only                  |
 | `make diff-routes-dev ROUTES=Identity`   | `cdk diff` of one routes stack and the stage                                                                |

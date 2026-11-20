@@ -11,7 +11,7 @@ from infra.stacks.bff_subscriptions_stack import BffSubscriptionsStack
 from infra.stacks.bff_subscriptions_stage_stack import BffSubscriptionsStageStack
 from infra.stacks.github_access_stack import GithubAccessStack
 
-LAMBDA_CODE = Path(__file__).resolve().parent / "dist" / "package"
+LAMBDA_CODE = Path(__file__).resolve().parent / "dist" / "web" / "package"
 
 
 def build_app(code_path: Path = LAMBDA_CODE) -> App:

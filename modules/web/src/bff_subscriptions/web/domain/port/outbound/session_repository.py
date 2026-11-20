@@ -1,0 +1,13 @@
+from typing import Protocol
+
+from bff_subscriptions.web.domain.model.session import Session
+
+
+class SessionRepository(Protocol):
+    def create(self, session: Session) -> str: ...
+
+    def find(self, session_id: str) -> Session | None: ...
+
+    def update(self, session: Session) -> Session: ...
+
+    def delete(self, session_id: str) -> None: ...
