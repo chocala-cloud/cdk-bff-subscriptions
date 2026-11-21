@@ -6,5 +6,9 @@ class SessionNotFoundError(Exception):
     pass
 
 
+class IdentityNotFoundError(Exception):
+    pass
+
+
 class InternalServerError(Exception):
     pass

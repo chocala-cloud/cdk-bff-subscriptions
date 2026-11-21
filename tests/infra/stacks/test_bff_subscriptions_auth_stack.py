@@ -28,6 +28,7 @@ _ROUTES = {
     "GET /auth/session": "/auth/session",
     "POST /auth/refresh": "/auth/refresh",
     "POST /auth/logout": "/auth/logout",
+    "GET /v1/identities/me": "/v1/identities/me",
 }
 
 
@@ -93,9 +94,9 @@ def test_owns_the_functions_the_authorizer_the_authentication_routes_and_their_a
     dev.resource_count_is("AWS::ApiGatewayV2::Api", 0)
     dev.resource_count_is("AWS::ApiGatewayV2::Stage", 0)
     dev.resource_count_is("AWS::ApiGatewayV2::Authorizer", 1)
-    dev.resource_count_is("AWS::ApiGatewayV2::Route", 5)
+    dev.resource_count_is("AWS::ApiGatewayV2::Route", 6)
     dev.resource_count_is("AWS::ApiGatewayV2::Integration", 1)
-    dev.resource_count_is("AWS::Lambda::Permission", 6)
+    dev.resource_count_is("AWS::Lambda::Permission", 7)
     dev.resource_count_is("AWS::SSM::Parameter", 1)
     dev.resource_count_is("AWS::Lambda::Function", 2)
     dev.resource_count_is("AWS::IAM::Role", 2)
@@ -160,15 +161,18 @@ def test_only_the_session_authorizer_of_the_api_can_invoke_the_authorizer_functi
     ]
 
 
-def test_routes_are_exactly_the_open_authentication_routes_of_the_bff_api(dev: Template) -> None:
+def test_routes_are_the_open_authentication_routes_and_the_identity_route_behind_the_session_authorizer(dev: Template) -> None:
     routes = [route["Properties"] for route in dev.find_resources("AWS::ApiGatewayV2::Route").values()]
 
-    assert sorted((route["RouteKey"], route["AuthorizationType"], route["ApiId"] == _HTTP_API_ID) for route in routes) == [
-        ("GET /auth/callback", "NONE", True),
-        ("GET /auth/login", "NONE", True),
-        ("GET /auth/session", "NONE", True),
-        ("POST /auth/logout", "NONE", True),
-        ("POST /auth/refresh", "NONE", True),
+    authorizations = [(route["RouteKey"], route["AuthorizationType"], route.get("AuthorizerId"), route["ApiId"] == _HTTP_API_ID) for route in routes]
+
+    assert sorted(authorizations, key=lambda authorization: authorization[0]) == [
+        ("GET /auth/callback", "NONE", None, True),
+        ("GET /auth/login", "NONE", None, True),
+        ("GET /auth/session", "NONE", None, True),
+        ("GET /v1/identities/me", "CUSTOM", {"Ref": "SessionAuthorizer15127555"}, True),
+        ("POST /auth/logout", "NONE", None, True),
+        ("POST /auth/refresh", "NONE", None, True),
     ]
 
 
@@ -191,7 +195,7 @@ def test_route_targets_the_shared_integration(dev: Template, route_key: str) -> 
     assert route["Properties"]["Target"] == {"Fn::Join": ["", ["integrations/", {"Ref": integration_id}]]}
 
 
-def test_api_may_invoke_the_authentication_function_only_on_the_five_paths(dev: Template) -> None:
+def test_api_may_invoke_the_authentication_function_only_on_the_six_paths(dev: Template) -> None:
     permissions = [permission["Properties"] for permission in dev.find_resources("AWS::Lambda::Permission").values()]
 
     invokers = [permission for permission in permissions if permission["FunctionName"] == _AUTHENTICATION_FUNCTION_ARN]
@@ -245,7 +249,7 @@ def test_lambda_log_group_keeps_a_month_and_goes_with_the_stack(dev: Template, a
     )
 
 
-def test_authentication_function_gets_exactly_the_environment_of_its_five_routes(dev: Template) -> None:
+def test_authentication_function_gets_exactly_the_environment_of_its_six_routes(dev: Template) -> None:
     zone_name = _ssm(dev, "/avila-labs/development/cdk-platform-infra/dns/zone-name")
 
     environment = _function(dev, _AUTHENTICATION)["Properties"]["Environment"]["Variables"]
@@ -275,6 +279,7 @@ def test_authorizer_function_gets_exactly_its_environment(dev: Template) -> None
         "SESSIONS_TABLE_NAME": _SESSIONS_TABLE_NAME,
         "SESSION_KEY_ARN": _SESSION_KEY_ARN,
         "COGNITO_DOMAIN": _ssm(dev, "/avila-labs/development/cdk-platform-infra/cognito/domain"),
+        "COGNITO_ISSUER_URL": _ssm(dev, "/avila-labs/development/cdk-platform-infra/cognito/issuer-url"),
         "COGNITO_USER_POOL_ID": _ssm(dev, "/avila-labs/development/cdk-platform-infra/cognito/user-pool-id"),
         "COGNITO_CLIENT_ID": _COGNITO_CLIENT_ID,
         "COGNITO_CLIENT_SECRET_ARN": _CLIENT_SECRET_ARN,
@@ -284,23 +289,24 @@ def test_authorizer_function_gets_exactly_its_environment(dev: Template) -> None
     }
 
 
-def test_authorizer_function_can_revalidate_and_rewrite_sessions_and_nothing_else(dev: Template) -> None:
+def test_authorizer_function_can_revalidate_rewrite_sessions_and_update_identities_and_nothing_else(dev: Template) -> None:
     assert _statements(dev, _AUTHORIZATION) == [
         _XRAY,
         _allow("kms:Decrypt", _SESSION_KEY_ARN),
         _allow(["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem"], _SESSIONS_TABLE_ARN),
         _allow(["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"], _CLIENT_SECRET_ARN),
+        _allow("dynamodb:UpdateItem", _IDENTITIES_TABLE_ARN),
         _allow("dynamodb:Query", _IDENTITIES_BY_IDENTITY_ID),
     ]
 
 
-def test_authentication_function_can_do_exactly_its_five_use_cases_on_their_resources(dev: Template) -> None:
+def test_authentication_function_can_do_exactly_its_six_use_cases_on_their_resources(dev: Template) -> None:
     assert _statements(dev, _AUTHENTICATION) == [
         _XRAY,
         _allow(["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"], [_CLIENT_SECRET_ARN, _LOGIN_STATE_SECRET_ARN]),
         _allow(["kms:Decrypt", "kms:Encrypt"], _SESSION_KEY_ARN),
         _allow(["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem"], _SESSIONS_TABLE_ARN),
-        _allow(["dynamodb:GetItem", "dynamodb:PutItem"], _IDENTITIES_TABLE_ARN),
+        _allow(["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"], _IDENTITIES_TABLE_ARN),
         _allow("dynamodb:Query", _IDENTITIES_BY_IDENTITY_ID),
     ]
 
@@ -433,6 +439,8 @@ def test_logical_ids_never_change(dev: Template) -> None:
         "AuthenticationFunction0FEDB908",
         "AuthenticationFunctionServiceRoleD35B6451",
         "AuthenticationFunctionServiceRoleDefaultPolicyF1F5216B",
+        "AuthenticationIdentityRouteAuthenticationIntegrationPermission27C7CB08",
+        "AuthenticationIdentityRouteC8CE24F0",
         "AuthenticationLambdaLogGroup19222ECD",
         "AuthenticationLoginRoute6CA7E413",
         "AuthenticationLoginRouteAuthenticationIntegration804C9B07",

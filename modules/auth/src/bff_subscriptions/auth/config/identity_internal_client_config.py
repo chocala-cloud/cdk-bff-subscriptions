@@ -9,6 +9,7 @@ def build_identity_internal_client() -> IdentityInternalClient:
     from bff_subscriptions.auth.domain.usecase.create_identity_use_case import CreateIdentityUseCase
     from bff_subscriptions.auth.domain.usecase.find_identity_by_subject_use_case import FindIdentityBySubjectUseCase
     from bff_subscriptions.auth.domain.usecase.get_identity_use_case import GetIdentityUseCase
+    from bff_subscriptions.auth.domain.usecase.update_identity_email_use_case import UpdateIdentityEmailUseCase
 
     identity_client = DynamoDbIdentityClient(
         identities=boto3.resource("dynamodb").Table(read_env("IDENTITIES_TABLE_ARN")),
@@ -18,4 +19,5 @@ def build_identity_internal_client() -> IdentityInternalClient:
         find_identity_by_subject_port=FindIdentityBySubjectUseCase(identity_client=identity_client),
         get_identity_port=GetIdentityUseCase(identity_client=identity_client),
         create_identity_port=CreateIdentityUseCase(identity_client=identity_client),
+        update_identity_email_port=UpdateIdentityEmailUseCase(identity_client=identity_client),
     )

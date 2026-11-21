@@ -7,7 +7,6 @@ from infra.config.environment import EnvironmentConfig
 from infra.stacks.bff_subscriptions_auth_stack import BffSubscriptionsAuthStack
 from infra.stacks.bff_subscriptions_cloudwatch_stack import BffSubscriptionsCloudWatchStack
 from infra.stacks.bff_subscriptions_data_stack import BffSubscriptionsDataStack
-from infra.stacks.bff_subscriptions_identity_routes_stack import BffSubscriptionsIdentityRoutesStack
 from infra.stacks.bff_subscriptions_stack import BffSubscriptionsStack
 from infra.stacks.bff_subscriptions_stage_stack import BffSubscriptionsStageStack
 from tests.support.cdk_app import create_app
@@ -19,7 +18,6 @@ class BffStacks:
     data: BffSubscriptionsDataStack
     bff: BffSubscriptionsStack
     auth: BffSubscriptionsAuthStack
-    identity_routes: BffSubscriptionsIdentityRoutesStack
     stage: BffSubscriptionsStageStack
     cloudwatch: BffSubscriptionsCloudWatchStack
 
@@ -40,14 +38,6 @@ def create_stacks(config: EnvironmentConfig, code_path: Path) -> BffStacks:
         identities_table=data.identities_table,
         web_client=data.web_client,
     )
-    identity_routes = BffSubscriptionsIdentityRoutesStack(
-        app,
-        f"BffSubscriptionsIdentityRoutes-{config.env_slug}",
-        environment_config=config,
-        env=env,
-        http_api=bff.http_api,
-        session_authorizer=auth.session_authorizer,
-    )
     stage = BffSubscriptionsStageStack(
         app,
         f"BffSubscriptionsStage-{config.env_slug}",
@@ -57,7 +47,6 @@ def create_stacks(config: EnvironmentConfig, code_path: Path) -> BffStacks:
         route_throttles=auth.route_throttles,
     )
     stage.add_stack_dependency(auth)
-    stage.add_stack_dependency(identity_routes)
     cloudwatch = BffSubscriptionsCloudWatchStack(
         app,
         f"BffSubscriptionsCloudWatch-{config.env_slug}",
@@ -69,7 +58,6 @@ def create_stacks(config: EnvironmentConfig, code_path: Path) -> BffStacks:
         data=data,
         bff=bff,
         auth=auth,
-        identity_routes=identity_routes,
         stage=stage,
         cloudwatch=cloudwatch,
     )

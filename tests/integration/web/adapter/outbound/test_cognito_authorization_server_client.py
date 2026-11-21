@@ -53,6 +53,7 @@ def _sign(*, without: str | None = None, **overrides: Any) -> str:
         "cognito:username": "ana",
         "token_use": "id",
         "email": "ana@avila-labs.dev",
+        "email_verified": True,
         "iat": now,
         "exp": now + 3600,
     }
@@ -100,8 +101,19 @@ def test_invalid_client_is_an_error_not_a_rejection(cognito: respx.MockRouter, c
         client.refresh("refresh-1")
 
 
-def test_valid_id_token_yields_its_subject_and_username(client: CognitoAuthorizationServerClient) -> None:
-    assert client.get_token_claims(_sign()) == IdTokenClaims(subject="sub-ana", username="ana")
+def test_valid_id_token_yields_its_subject_username_and_email(client: CognitoAuthorizationServerClient) -> None:
+    assert client.get_token_claims(_sign()) == IdTokenClaims(subject="sub-ana", username="ana", email="ana@avila-labs.dev", email_verified=True)
+
+
+@pytest.mark.parametrize(
+    ("email_verified", "expected"),
+    [(True, True), (False, False), ("true", False)],
+    ids=["verified", "unverified", "string-is-not-a-verification"],
+)
+def test_only_a_true_email_verified_claim_marks_the_email_verified(
+    client: CognitoAuthorizationServerClient, email_verified: object, expected: bool
+) -> None:
+    assert client.get_token_claims(_sign(email_verified=email_verified)).email_verified is expected
 
 
 @pytest.mark.parametrize(
@@ -119,6 +131,7 @@ def test_untrusted_token_is_refused(client: CognitoAuthorizationServerClient, ov
         client.get_token_claims(_sign(**overrides))
 
 
-def test_id_token_without_username_is_refused(client: CognitoAuthorizationServerClient) -> None:
-    with pytest.raises(jwt.MissingRequiredClaimError, match=r"cognito:username"):
-        client.get_token_claims(_sign(without="cognito:username"))
+@pytest.mark.parametrize("claim", ["cognito:username", "email", "email_verified"])
+def test_id_token_without_a_required_claim_is_refused(client: CognitoAuthorizationServerClient, claim: str) -> None:
+    with pytest.raises(jwt.MissingRequiredClaimError, match=rf'^Token is missing the "{claim}" claim$'):
+        client.get_token_claims(_sign(without=claim))

@@ -43,7 +43,7 @@ def _use_case(
 
 
 def test_known_identity_opens_a_session_without_creating_one() -> None:
-    identity_client = IdentityClientStub(by_subject={"sub-ana": Identity("identity-ana", "person-ana")})
+    identity_client = IdentityClientStub(by_subject={"sub-ana": Identity("identity-ana", "person-ana", "ana@example.com")})
     repository = SessionRepositoryStub()
 
     completed = _use_case(identity_client=identity_client, repository=repository).handle(
@@ -66,6 +66,29 @@ def test_unknown_subject_creates_an_identity_without_a_person() -> None:
     session = repository.sessions[completed.session_id]
     assert (session.identity_id, session.person_id) == ("identity-new", None)
     assert [claims.subject for claims in identity_client.created] == ["sub-ana"]
+
+
+def test_known_identity_gets_the_email_of_the_id_token() -> None:
+    identity_client = IdentityClientStub(by_subject={"sub-ana": Identity("identity-ana", "person-ana", "ana@old.example")})
+    authorization_server_client = AuthorizationServerClientStub()
+
+    _use_case(identity_client=identity_client, authorization_server_client=authorization_server_client).handle(
+        CompleteLoginInputValue(code="code-1", state="state-1", encrypted_login_state=_encrypted())
+    )
+
+    assert authorization_server_client.claimed == ["id-token"]
+    assert identity_client.email_updates == [authorization_server_client.claims]
+
+
+def test_new_identity_is_created_with_the_email_and_not_updated_again() -> None:
+    identity_client = IdentityClientStub()
+    authorization_server_client = AuthorizationServerClientStub()
+
+    _use_case(identity_client=identity_client, authorization_server_client=authorization_server_client).handle(
+        CompleteLoginInputValue(code="code-1", state="state-1", encrypted_login_state=_encrypted())
+    )
+
+    assert (identity_client.created, identity_client.email_updates) == ([authorization_server_client.claims], [])
 
 
 def test_session_lasts_thirty_days_from_the_login() -> None:

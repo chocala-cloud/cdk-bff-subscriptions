@@ -35,13 +35,13 @@ def identities(monkeypatch: pytest.MonkeyPatch) -> Iterator[Table]:
 def test_client_built_from_the_environment_finds_identities_in_the_identities_table() -> None:
     client = build_identity_internal_client()
 
-    assert client.find_by_subject("sub-ana") == IdentityResponse(identity_id="identity-ana", person_id="person-ana")
+    assert client.find_by_subject("sub-ana") == IdentityResponse(identity_id="identity-ana", person_id="person-ana", email=None)
 
 
 def test_client_built_from_the_environment_creates_identities_in_the_identities_table(identities: Table) -> None:
     client = build_identity_internal_client()
 
-    created = client.create(CreateIdentityRequest(subject="sub-new", username="new"))
+    created = client.create(CreateIdentityRequest(subject="sub-new", username="new", email="new@example.com", email_verified=False))
 
     item = identities.get_item(Key={"providerSubject": f"cognito#{_USER_POOL_ID}#sub-new"})["Item"]
     assert (created.identity_id, created.person_id) == (item["identityId"], to_person_id(created.identity_id))

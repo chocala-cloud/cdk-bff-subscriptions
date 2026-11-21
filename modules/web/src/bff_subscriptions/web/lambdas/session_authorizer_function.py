@@ -20,6 +20,7 @@ def _build_port() -> AuthorizeSessionPort:
 
     import boto3
     import httpx
+    import jwt
 
     from bff_subscriptions.auth.config.identity_internal_client_config import build_identity_internal_client
     from bff_subscriptions.web.adapter.outbound.cognito.cognito_authorization_server_client import CognitoAuthorizationServerClient
@@ -31,6 +32,7 @@ def _build_port() -> AuthorizeSessionPort:
     from bff_subscriptions.web.domain.usecase.authorize_session_use_case import AuthorizeSessionUseCase
 
     dynamodb = boto3.resource("dynamodb")
+    issuer = read_env("COGNITO_ISSUER_URL")
 
     return AuthorizeSessionUseCase(
         session_repository=DynamoDbSessionRepository(table=dynamodb.Table(read_env("SESSIONS_TABLE_NAME"))),
@@ -41,6 +43,8 @@ def _build_port() -> AuthorizeSessionPort:
             redirect_uri=read_env("COGNITO_REDIRECT_URI"),
             http=httpx.Client(timeout=_COGNITO_TIMEOUT_SECONDS),
             read_client_secret=partial(get_client_secret, read_env("COGNITO_CLIENT_SECRET_ARN")),
+            jwks_client=jwt.PyJWKClient(f"{issuer}/.well-known/jwks.json", timeout=_COGNITO_TIMEOUT_SECONDS),
+            issuer=issuer,
         ),
         identity_client=InternalIdentityClient(identity_internal_client=build_identity_internal_client()),
     )

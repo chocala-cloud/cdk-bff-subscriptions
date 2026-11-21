@@ -104,7 +104,9 @@ def test_second_run_finds_every_identity_already_migrated(modulith_identities: T
 
 def test_subject_that_got_another_identity_before_the_migration_is_a_conflict_and_keeps_it(modulith_identities: Table, identities: Table) -> None:
     modulith_identities.put_item(Item=_create_modulith_item("sub-ana", _ANA, person_id=_ANA_PERSON))
-    DynamoDbIdentityClient(identities=identities, user_pool_id=_USER_POOL_ID, new_identity_id=lambda: _LEO).create("sub-ana", "ana")
+    DynamoDbIdentityClient(identities=identities, user_pool_id=_USER_POOL_ID, new_identity_id=lambda: _LEO).create(
+        "sub-ana", "ana", "ana@example.com", True
+    )
 
     migrated = migrate_identities(modulith_identities, identities, apply=True)
 
@@ -117,6 +119,10 @@ def test_migrated_identity_signs_in_with_the_auth_module(modulith_identities: Ta
     migrate_identities(modulith_identities, identities, apply=True)
     identity_client = DynamoDbIdentityClient(identities=identities, user_pool_id=_USER_POOL_ID)
 
-    found = (identity_client.find_by_subject("sub-ana"), identity_client.find_by_identity_id(_ANA), identity_client.create("sub-ana", "ana"))
+    found = (
+        identity_client.find_by_subject("sub-ana"),
+        identity_client.find_by_identity_id(_ANA),
+        identity_client.create("sub-ana", "ana", "ana@example.com", True),
+    )
 
-    assert found == (Identity(_ANA, _ANA_PERSON),) * 3
+    assert found == (Identity(_ANA, "sub-ana", _ANA_PERSON, None, None),) * 3

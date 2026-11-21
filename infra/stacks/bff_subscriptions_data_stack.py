@@ -92,8 +92,7 @@ class BffSubscriptionsDataStack(Stack):
                 GlobalSecondaryIndexPropsV2(
                     index_name="byIdentityId",
                     partition_key=Attribute(name="identityId", type=AttributeType.STRING),
-                    projection_type=ProjectionType.INCLUDE,
-                    non_key_attributes=["personId", "status"],
+                    projection_type=ProjectionType.ALL,
                 )
             ],
             billing=Billing.on_demand(),

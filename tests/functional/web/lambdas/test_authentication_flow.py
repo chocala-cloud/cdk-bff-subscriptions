@@ -22,6 +22,7 @@ from bff_subscriptions.auth.adapter.outbound.dynamodb.dynamodb_identity_client i
 from bff_subscriptions.web.config.app_config import MissingConfigError
 from bff_subscriptions.web.lambdas import auth_function
 from tests.support.events import load_event
+from tests.support.tables import create_table_from_data_stack
 from tests.support.web.stubs import create_lambda_context
 
 pytestmark = pytest.mark.functional
@@ -35,6 +36,7 @@ _PORT_BUILDERS = (
     auth_function._build_get_session_port,
     auth_function._build_refresh_session_port,
     auth_function._build_logout_port,
+    auth_function._build_get_identity_port,
 )
 _CACHED_BUILDERS = (auth_function._get_dynamodb, *_PORT_BUILDERS)
 
@@ -42,6 +44,7 @@ _CACHED_BUILDERS = (auth_function._get_dynamodb, *_PORT_BUILDERS)
 @dataclass
 class FakeCognito:
     issuer: str
+    email: str = "ana@example.com"
     challenges: dict[str, str] = field(default_factory=dict)
 
     def answer_token_request(self, request: httpx.Request) -> httpx.Response:
@@ -59,6 +62,8 @@ class FakeCognito:
             "sub": "sub-ana",
             "cognito:username": "ana",
             "token_use": "id",
+            "email": self.email,
+            "email_verified": True,
             "iat": now,
             "exp": now + 3600,
         }
@@ -114,19 +119,7 @@ def _create_sessions_table() -> str:
 
 
 def _create_identities_table() -> Table:
-    table = boto3.resource("dynamodb").create_table(
-        TableName="identities",
-        KeySchema=[{"AttributeName": "providerSubject", "KeyType": "HASH"}],
-        AttributeDefinitions=[{"AttributeName": "providerSubject", "AttributeType": "S"}, {"AttributeName": "identityId", "AttributeType": "S"}],
-        GlobalSecondaryIndexes=[
-            {
-                "IndexName": "byIdentityId",
-                "KeySchema": [{"AttributeName": "identityId", "KeyType": "HASH"}],
-                "Projection": {"ProjectionType": "INCLUDE", "NonKeyAttributes": ["personId", "status"]},
-            }
-        ],
-        BillingMode="PAY_PER_REQUEST",
-    )
+    table = create_table_from_data_stack(boto3.resource("dynamodb"), "IdentitiesTable")
     table.put_item(Item={"providerSubject": f"cognito#{_USER_POOL_ID}#sub-ana", "identityId": "identity-ana", "username": "ana", "status": "active"})
     return table
 
@@ -141,6 +134,23 @@ def _event(name: str, *, cookies: list[str] | None = None, query: dict[str, str]
 
 def _cookie(set_cookie: str) -> str:
     return set_cookie.split(";", 1)[0]
+
+
+def _log_in(platform: Platform) -> str:
+    context = create_lambda_context()
+    login = auth_function.handler(_event("login"), context)
+    authorize = parse_qs(urlsplit(login["headers"]["Location"]).query)
+    platform.cognito.challenges["code-1"] = authorize["code_challenge"][0]
+    callback = auth_function.handler(
+        _event("callback", cookies=[_cookie(login["cookies"][0])], query={"code": "code-1", "state": authorize["state"][0]}), context
+    )
+    return _cookie(callback["cookies"][0])
+
+
+def _read_identity(identity_id: str = "identity-ana") -> dict[str, Any]:
+    event = _event("identities_me")
+    event["requestContext"]["authorizer"]["lambda"]["identityId"] = identity_id
+    return auth_function.handler(event, create_lambda_context())
 
 
 def test_a_person_logs_in_reads_the_session_refreshes_and_logs_out(platform: Platform) -> None:
@@ -196,6 +206,43 @@ def test_a_first_login_creates_the_identity_and_its_person_id_in_the_auth_functi
     assert (session["identityId"], session["personId"]) == (identity_id, to_person_id(str(identity_id)))
 
 
+def test_the_identity_screen_reads_the_email_stored_at_login(platform: Platform) -> None:
+    _log_in(platform)
+
+    identity = _read_identity()
+
+    assert (identity["statusCode"], json.loads(identity["body"])) == (
+        200,
+        {"identityId": "identity-ana", "personId": None, "email": "ana@example.com"},
+    )
+
+
+def test_a_first_login_stores_the_email_of_the_id_token(platform: Platform) -> None:
+    provider_subject = {"providerSubject": f"cognito#{_USER_POOL_ID}#sub-ana"}
+    platform.identities.delete_item(Key=provider_subject)
+
+    _log_in(platform)
+
+    item = platform.identities.get_item(Key=provider_subject)["Item"]
+    assert (item["email"], item["emailVerified"]) == ("ana@example.com", True)
+    assert json.loads(_read_identity(str(item["identityId"]))["body"])["email"] == "ana@example.com"
+
+
+def test_refresh_stores_the_email_cognito_has_now(platform: Platform) -> None:
+    session_cookie = _log_in(platform)
+    platform.cognito.email = "ana@new.example"
+
+    auth_function.handler(_event("refresh", cookies=[session_cookie]), create_lambda_context())
+
+    assert json.loads(_read_identity()["body"])["email"] == "ana@new.example"
+
+
+def test_an_identity_without_a_stored_email_is_not_found(platform: Platform) -> None:
+    identity = _read_identity()
+
+    assert (identity["statusCode"], json.loads(identity["body"])) == (404, {"message": "identity not found"})
+
+
 def test_sign_up_sends_the_person_to_cognito_sign_up_with_the_pkce_request(platform: Platform) -> None:
     login = auth_function.handler(_event("login", query={"screen": "signup"}), create_lambda_context())
 
@@ -220,6 +267,7 @@ def test_sign_up_sends_the_person_to_cognito_sign_up_with_the_pkce_request(platf
         ("session", "_build_get_session_port"),
         ("refresh", "_build_refresh_session_port"),
         ("logout", "_build_logout_port"),
+        ("identities_me", "_build_get_identity_port"),
     ],
 )
 def test_each_route_builds_only_its_own_port(platform: Platform, event_name: str, builder_name: str) -> None:
@@ -228,8 +276,12 @@ def test_each_route_builds_only_its_own_port(platform: Platform, event_name: str
     assert [builder.__name__ for builder in _PORT_BUILDERS if builder.cache_info().currsize] == [builder_name]
 
 
-@pytest.mark.parametrize(("method", "path"), [("GET", "/auth/unknown"), ("GET", "/auth/logout")], ids=["unknown-path", "wrong-method"])
-def test_a_request_outside_the_five_routes_is_not_found_and_builds_nothing(platform: Platform, method: str, path: str) -> None:
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("GET", "/auth/unknown"), ("GET", "/auth/logout"), ("POST", "/v1/identities/me")],
+    ids=["unknown-path", "wrong-method", "wrong-method-on-identity"],
+)
+def test_a_request_outside_the_six_routes_is_not_found_and_builds_nothing(platform: Platform, method: str, path: str) -> None:
     event = _event("session")
     event["rawPath"] = path
     event["requestContext"]["http"]["method"] = method
