@@ -74,19 +74,16 @@ def _build_start_login_port() -> StartLoginPort:
     from bff_subscriptions.web.adapter.outbound.aesgcm.aes_gcm_login_state_encryption_client import AesGcmLoginStateEncryptionClient
     from bff_subscriptions.web.adapter.outbound.cognito.cognito_authorization_server_client import CognitoAuthorizationServerClient
     from bff_subscriptions.web.adapter.outbound.secretsmanager.login_state_secret import get_login_state_secret
-    from bff_subscriptions.web.config.app_config import read_env
+    from bff_subscriptions.web.config.app_config import read_env, read_env_list
     from bff_subscriptions.web.domain.usecase.start_login_use_case import StartLoginUseCase
 
     return StartLoginUseCase(
         login_state_encryption_client=AesGcmLoginStateEncryptionClient(
             read_secret=partial(get_login_state_secret, read_env("LOGIN_STATE_SECRET_ARN"))
         ),
-        authorization_server_client=CognitoAuthorizationServerClient(
-            domain=read_env("COGNITO_DOMAIN"),
-            client_id=read_env("COGNITO_CLIENT_ID"),
-            redirect_uri=read_env("COGNITO_REDIRECT_URI"),
-            logout_uri=read_env("COGNITO_LOGOUT_URI"),
-        ),
+        authorization_server_client=CognitoAuthorizationServerClient(domain=read_env("COGNITO_DOMAIN"), client_id=read_env("COGNITO_CLIENT_ID")),
+        redirect_uri=read_env("COGNITO_REDIRECT_URI"),
+        extra_redirect_uris=read_env_list("COGNITO_EXTRA_REDIRECT_URIS"),
     )
 
 
@@ -121,7 +118,6 @@ def _build_complete_login_port() -> CompleteLoginPort:
         authorization_server_client=CognitoAuthorizationServerClient(
             domain=read_env("COGNITO_DOMAIN"),
             client_id=client_id,
-            redirect_uri=read_env("COGNITO_REDIRECT_URI"),
             http=httpx.Client(timeout=_COGNITO_TIMEOUT_SECONDS),
             read_client_secret=partial(get_client_secret, read_env("COGNITO_CLIENT_SECRET_ARN")),
             jwks_client=jwt.PyJWKClient(f"{issuer}/.well-known/jwks.json"),
@@ -168,7 +164,6 @@ def _build_refresh_session_port() -> RefreshSessionPort:
         authorization_server_client=CognitoAuthorizationServerClient(
             domain=read_env("COGNITO_DOMAIN"),
             client_id=read_env("COGNITO_CLIENT_ID"),
-            redirect_uri=read_env("COGNITO_REDIRECT_URI"),
             http=httpx.Client(timeout=_COGNITO_TIMEOUT_SECONDS),
             read_client_secret=partial(get_client_secret, read_env("COGNITO_CLIENT_SECRET_ARN")),
             jwks_client=jwt.PyJWKClient(f"{issuer}/.well-known/jwks.json", timeout=_COGNITO_TIMEOUT_SECONDS),
@@ -191,17 +186,14 @@ def _build_get_identity_port() -> GetIdentityPort:
 def _build_logout_port() -> LogoutPort:
     from bff_subscriptions.web.adapter.outbound.cognito.cognito_authorization_server_client import CognitoAuthorizationServerClient
     from bff_subscriptions.web.adapter.outbound.dynamodb.dynamodb_session_repository import DynamoDbSessionRepository
-    from bff_subscriptions.web.config.app_config import read_env
+    from bff_subscriptions.web.config.app_config import read_env, read_env_list
     from bff_subscriptions.web.domain.usecase.logout_use_case import LogoutUseCase
 
     return LogoutUseCase(
         session_repository=DynamoDbSessionRepository(table=_get_dynamodb().Table(read_env("SESSIONS_TABLE_NAME"))),
-        authorization_server_client=CognitoAuthorizationServerClient(
-            domain=read_env("COGNITO_DOMAIN"),
-            client_id=read_env("COGNITO_CLIENT_ID"),
-            redirect_uri=read_env("COGNITO_REDIRECT_URI"),
-            logout_uri=read_env("COGNITO_LOGOUT_URI"),
-        ),
+        authorization_server_client=CognitoAuthorizationServerClient(domain=read_env("COGNITO_DOMAIN"), client_id=read_env("COGNITO_CLIENT_ID")),
+        logout_uri=read_env("COGNITO_LOGOUT_URI"),
+        extra_logout_uris=read_env_list("COGNITO_EXTRA_LOGOUT_URIS"),
     )
 
 

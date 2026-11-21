@@ -52,12 +52,14 @@ SESSION = create_session()
 
 class LoginStateEncryptionClientStub(LoginStateEncryptionClient):
     def encrypt_login_state(self, login_state: LoginState) -> str:
-        fields = [login_state.state, login_state.code_verifier, login_state.return_to, login_state.issued_at.isoformat()]
+        fields = [login_state.state, login_state.code_verifier, login_state.return_to, login_state.redirect_uri, login_state.issued_at.isoformat()]
         return f"login-state:{json.dumps(fields)}"
 
     def decrypt_login_state(self, encrypted: str) -> LoginState:
-        state, code_verifier, return_to, issued_at = json.loads(_decrypt(encrypted, "login-state"))
-        return LoginState(state=state, code_verifier=code_verifier, return_to=return_to, issued_at=datetime.fromisoformat(issued_at))
+        state, code_verifier, return_to, redirect_uri, issued_at = json.loads(_decrypt(encrypted, "login-state"))
+        return LoginState(
+            state=state, code_verifier=code_verifier, return_to=return_to, redirect_uri=redirect_uri, issued_at=datetime.fromisoformat(issued_at)
+        )
 
 
 class EncryptionClientStub(EncryptionClient):
@@ -112,19 +114,21 @@ class AuthorizationServerClientStub(AuthorizationServerClient):
     )
     rejects: bool = False
     screens: list[LoginScreen] = field(default_factory=list)
-    exchanged: list[tuple[str, str]] = field(default_factory=list)
+    redirect_uris: list[str] = field(default_factory=list)
+    exchanged: list[tuple[str, str, str]] = field(default_factory=list)
     refreshed: list[str] = field(default_factory=list)
     claimed: list[str] = field(default_factory=list)
 
-    def build_authorization_url(self, state: str, code_challenge: str, screen: LoginScreen) -> str:
+    def build_authorization_url(self, state: str, code_challenge: str, screen: LoginScreen, redirect_uri: str) -> str:
         self.screens.append(screen)
+        self.redirect_uris.append(redirect_uri)
         return f"https://auth.test/oauth2/authorize?state={state}&code_challenge={code_challenge}"
 
-    def build_logout_url(self) -> str:
-        return "https://auth.test/logout"
+    def build_logout_url(self, logout_uri: str) -> str:
+        return f"https://auth.test/logout?logout_uri={logout_uri}"
 
-    def exchange_code(self, code: str, code_verifier: str) -> TokenSet:
-        self.exchanged.append((code, code_verifier))
+    def exchange_code(self, code: str, code_verifier: str, redirect_uri: str) -> TokenSet:
+        self.exchanged.append((code, code_verifier, redirect_uri))
         if self.rejects:
             raise InternalServerError(code)
         return self.tokens

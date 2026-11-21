@@ -32,7 +32,7 @@ class CompleteLoginUseCase(CompleteLoginPort):
         login_state = self._decrypt_login_state(complete_login_input_value.encrypted_login_state)
         self._validate_login_state(complete_login_input_value.state, login_state, now)
 
-        tokens = self._exchange_code(complete_login_input_value.code, login_state.code_verifier)
+        tokens = self._exchange_code(complete_login_input_value.code, login_state.code_verifier, login_state.redirect_uri)
         identity = self._ensure_identity(self.authorization_server_client.get_token_claims(tokens.id_token))
 
         session = Session(
@@ -61,9 +61,9 @@ class CompleteLoginUseCase(CompleteLoginPort):
         except InternalServerError as error:
             raise LoginRejectedError("login cookie cannot be decrypted") from error
 
-    def _exchange_code(self, code: str, code_verifier: str) -> TokenSet:
+    def _exchange_code(self, code: str, code_verifier: str, redirect_uri: str) -> TokenSet:
         try:
-            return self.authorization_server_client.exchange_code(code, code_verifier)
+            return self.authorization_server_client.exchange_code(code, code_verifier, redirect_uri)
         except InternalServerError as error:
             raise LoginRejectedError("Cognito rejected the authorization code") from error
 

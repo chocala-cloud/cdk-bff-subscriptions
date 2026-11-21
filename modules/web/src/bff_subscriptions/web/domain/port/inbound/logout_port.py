@@ -5,6 +5,7 @@ from typing import Protocol
 @dataclass(frozen=True, slots=True)
 class LogoutInputValue:
     session_id: str | None = field(repr=False)
+    forwarded_host_name: str | None
 
 
 class LogoutPort(Protocol):

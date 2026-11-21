@@ -104,3 +104,21 @@ def test_every_route_but_the_anonymous_auth_routes_requires_a_custom_authorizer(
         ("POST /auth/logout", "NONE"),
         ("POST /auth/refresh", "NONE"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("env_slug", "callback_urls", "logout_urls"),
+    [("development", ["https://localhost:3001/api/auth/callback"], ["http://localhost:3000"]), ("production", [], [])],
+)
+def test_only_the_development_web_client_lets_the_local_web_sign_in(
+    tmp_path: Path, env_slug: str, callback_urls: list[str], logout_urls: list[str]
+) -> None:
+    stacks = [child for child in build_app(code_path=tmp_path).node.children if isinstance(child, Stack)]
+    data = next(stack for stack in stacks if stack.stack_name == f"BffSubscriptionsData-{env_slug}")
+    clients = list(Template.from_stack(data).find_resources("AWS::Cognito::UserPoolClient").values())
+    assert len(clients) == 1, "expected exactly one web client"
+
+    properties = clients[0]["Properties"]
+
+    assert [url for url in properties["CallbackURLs"] if isinstance(url, str)] == callback_urls
+    assert [url for url in properties["LogoutURLs"] if isinstance(url, str)] == logout_urls
