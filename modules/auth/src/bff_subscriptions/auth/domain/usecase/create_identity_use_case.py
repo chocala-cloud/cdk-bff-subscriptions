@@ -10,4 +10,9 @@ class CreateIdentityUseCase(CreateIdentityPort):
     identity_client: IdentityClient
 
     def handle(self, create_identity_input_value: CreateIdentityInputValue) -> Identity:
-        return self.identity_client.create(create_identity_input_value.subject, create_identity_input_value.username)
+        return self.identity_client.create(
+            create_identity_input_value.subject,
+            create_identity_input_value.username,
+            create_identity_input_value.email,
+            create_identity_input_value.email_verified,
+        )

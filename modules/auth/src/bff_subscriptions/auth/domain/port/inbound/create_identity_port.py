@@ -8,6 +8,8 @@ from bff_subscriptions.auth.domain.model.identity import Identity
 class CreateIdentityInputValue:
     subject: str
     username: str
+    email: str
+    email_verified: bool
 
 
 class CreateIdentityPort(Protocol):

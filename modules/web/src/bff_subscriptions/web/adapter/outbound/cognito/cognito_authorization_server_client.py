@@ -66,11 +66,16 @@ class CognitoAuthorizationServerClient(AuthorizationServerClient):
             algorithms=["RS256"],
             audience=self.client_id,
             issuer=self.issuer,
-            options={"require": ["exp", "iat", "iss", "aud", "sub", "token_use", "cognito:username"]},
+            options={"require": ["exp", "iat", "iss", "aud", "sub", "token_use", "cognito:username", "email", "email_verified"]},
         )
         if claims["token_use"] != "id":  # noqa: S105  # a claim value, not a secret
             raise jwt.InvalidTokenError("not an ID token")
-        return IdTokenClaims(subject=claims["sub"], username=claims["cognito:username"])
+        return IdTokenClaims(
+            subject=claims["sub"],
+            username=claims["cognito:username"],
+            email=claims["email"],
+            email_verified=claims["email_verified"] is True,
+        )
 
     def _request_tokens(self, form: dict[str, str]) -> dict[str, Any]:
         if self.http is None or self.read_client_secret is None:

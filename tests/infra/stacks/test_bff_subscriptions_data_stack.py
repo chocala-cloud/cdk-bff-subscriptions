@@ -94,12 +94,12 @@ def test_identities_table_is_keyed_by_the_provider_subject(dev: Template) -> Non
     )
 
 
-def test_identities_are_found_by_identity_id_with_their_person_and_status(dev: Template) -> None:
+def test_identities_are_found_by_identity_id_with_every_attribute(dev: Template) -> None:
     assert _table(dev, "IdentitiesTableCD62DAD4")["GlobalSecondaryIndexes"] == [
         {
             "IndexName": "byIdentityId",
             "KeySchema": [{"AttributeName": "identityId", "KeyType": "HASH"}],
-            "Projection": {"NonKeyAttributes": ["personId", "status"], "ProjectionType": "INCLUDE"},
+            "Projection": {"ProjectionType": "ALL"},
         }
     ]
 

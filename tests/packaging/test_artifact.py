@@ -186,6 +186,13 @@ def test_callback_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None
     assert response["cookies"] == ["__Host-avl-login=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"]
 
 
+@pytest.mark.parametrize("lambda_runtime", ["bff_subscriptions.web.lambdas.auth_function.handler"], indirect=True)
+def test_identity_route_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None:
+    event = json.loads((_EVENTS / "http_api_v2_auth_identities_me_without_identity.json").read_text())
+
+    assert _invoke(lambda_runtime, event)["statusCode"] == 401
+
+
 @pytest.mark.parametrize("lambda_runtime", ["bff_subscriptions.web.lambdas.session_authorizer_function.handler"], indirect=True)
 def test_session_authorizer_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None:
     event = json.loads((_EVENTS / "api_gateway_authorizer_v2_session_without_session_cookie.json").read_text())

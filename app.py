@@ -6,7 +6,6 @@ from infra.config.environments import environments
 from infra.stacks.bff_subscriptions_auth_stack import BffSubscriptionsAuthStack
 from infra.stacks.bff_subscriptions_cloudwatch_stack import BffSubscriptionsCloudWatchStack
 from infra.stacks.bff_subscriptions_data_stack import BffSubscriptionsDataStack
-from infra.stacks.bff_subscriptions_identity_routes_stack import BffSubscriptionsIdentityRoutesStack
 from infra.stacks.bff_subscriptions_stack import BffSubscriptionsStack
 from infra.stacks.bff_subscriptions_stage_stack import BffSubscriptionsStageStack
 from infra.stacks.github_access_stack import GithubAccessStack
@@ -46,16 +45,6 @@ def build_app(code_path: Path = LAMBDA_CODE) -> App:
             termination_protection=config.termination_protection,
             description=f"BFF Subscriptions Auth Stack ({config.env} - BFF Subscriptions)",
         )
-        identity_routes_stack = BffSubscriptionsIdentityRoutesStack(
-            app,
-            f"BffSubscriptionsIdentityRoutes-{config.env_slug}",
-            environment_config=config,
-            env=Environment(account=config.account, region=config.region),
-            http_api=bff_stack.http_api,
-            session_authorizer=auth_stack.session_authorizer,
-            termination_protection=config.termination_protection,
-            description=f"BFF Subscriptions Identity Routes Stack ({config.env} - BFF Subscriptions)",
-        )
         stage_stack = BffSubscriptionsStageStack(
             app,
             f"BffSubscriptionsStage-{config.env_slug}",
@@ -67,7 +56,6 @@ def build_app(code_path: Path = LAMBDA_CODE) -> App:
             description=f"BFF Subscriptions Stage Stack ({config.env} - BFF Subscriptions)",
         )
         stage_stack.add_stack_dependency(auth_stack)
-        stage_stack.add_stack_dependency(identity_routes_stack)
         BffSubscriptionsCloudWatchStack(
             app,
             f"BffSubscriptionsCloudWatch-{config.env_slug}",

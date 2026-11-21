@@ -5,6 +5,7 @@ from datetime import datetime
 
 from bff_subscriptions.web.common.util.usecase.clock import get_utc_now
 from bff_subscriptions.web.domain.model.errors import InternalServerError, LoginRejectedError
+from bff_subscriptions.web.domain.model.identity import Identity, IdTokenClaims
 from bff_subscriptions.web.domain.model.login_state import LoginState
 from bff_subscriptions.web.domain.model.session import Session
 from bff_subscriptions.web.domain.model.session_policy import LOGIN_STATE_LIFETIME, SESSION_ABSOLUTE_LIFETIME
@@ -32,10 +33,7 @@ class CompleteLoginUseCase(CompleteLoginPort):
         self._validate_login_state(complete_login_input_value.state, login_state, now)
 
         tokens = self._exchange_code(complete_login_input_value.code, login_state.code_verifier)
-        claims = self.authorization_server_client.get_token_claims(tokens.id_token)
-        identity = self.identity_client.find_by_subject(claims.subject)
-        if identity is None:
-            identity = self.identity_client.create(claims)
+        identity = self._ensure_identity(self.authorization_server_client.get_token_claims(tokens.id_token))
 
         session = Session(
             identity_id=identity.identity_id,
@@ -49,6 +47,13 @@ class CompleteLoginUseCase(CompleteLoginPort):
 
         max_age = int((session.expires_at - now).total_seconds())
         return CompleteLoginOutputValue(session_id=session_id, max_age=max_age, return_to=login_state.return_to)
+
+    def _ensure_identity(self, claims: IdTokenClaims) -> Identity:
+        identity = self.identity_client.find_by_subject(claims.subject)
+        if identity is None:
+            return self.identity_client.create(claims)
+        self.identity_client.update_email(claims)
+        return identity
 
     def _decrypt_login_state(self, encrypted_login_state: str) -> LoginState:
         try:

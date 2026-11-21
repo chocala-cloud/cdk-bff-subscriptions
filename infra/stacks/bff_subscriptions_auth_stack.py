@@ -46,16 +46,16 @@ class BffSubscriptionsAuthStack(Stack):
         self.authentication_function = self._add_authentication(
             environment_config, code_path, session_storage, web_client, identities_table=identities_table
         )
-        self._add_authentication_routes(http_api, self.authentication_function)
+        self.session_authorizer = self._add_authorization(
+            http_api, environment_config, code_path, session_storage, web_client, identities_table=identities_table
+        )
+        self._add_authentication_routes(http_api, self.authentication_function, self.session_authorizer)
         self.route_throttles = (
             RouteThrottle(route_key="GET /auth/login", rate_limit=20, burst_limit=40),
             RouteThrottle(route_key="GET /auth/callback", rate_limit=20, burst_limit=40),
             RouteThrottle(route_key="GET /auth/session", rate_limit=20, burst_limit=40),
             RouteThrottle(route_key="POST /auth/refresh", rate_limit=20, burst_limit=40),
             RouteThrottle(route_key="POST /auth/logout", rate_limit=20, burst_limit=40),
-        )
-        self.session_authorizer = self._add_authorization(
-            http_api, environment_config, code_path, session_storage, web_client, identities_table=identities_table
         )
         self._add_alarms(http_api, environment_config)
         self.functions = tuple(child for child in self.node.children if isinstance(child, Function))
@@ -123,7 +123,7 @@ class BffSubscriptionsAuthStack(Stack):
         web_client.secret.grant_read(authentication_function)
         # Not identities_table.grant(): it adds the index/* wildcard, and the function only queries byIdentityId
         authentication_function.add_to_role_policy(
-            PolicyStatement(actions=["dynamodb:GetItem", "dynamodb:PutItem"], resources=[identities_table.table_arn])
+            PolicyStatement(actions=["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"], resources=[identities_table.table_arn])
         )
         authentication_function.add_to_role_policy(
             PolicyStatement(actions=["dynamodb:Query"], resources=[f"{identities_table.table_arn}/index/byIdentityId"])
@@ -131,7 +131,7 @@ class BffSubscriptionsAuthStack(Stack):
 
         return authentication_function
 
-    def _add_authentication_routes(self, http_api: IHttpApi, authentication_function: Function) -> None:
+    def _add_authentication_routes(self, http_api: IHttpApi, authentication_function: Function, session_authorizer: HttpAuthorizer) -> None:
         # The integration takes the logical ID of the first route bound to it: keep the login route first
         authentication_integration = HttpLambdaIntegration("AuthenticationIntegration", authentication_function)
 
@@ -170,6 +170,17 @@ class BffSubscriptionsAuthStack(Stack):
             route_key=HttpRouteKey.with_("/auth/logout", HttpMethod.POST),
             integration=authentication_integration,
         )
+        session_route_authorizer = HttpAuthorizer.from_http_authorizer_attributes(
+            self, "SessionRouteAuthorizer", authorizer_id=session_authorizer.authorizer_id, authorizer_type="CUSTOM"
+        )
+        WebApiRoute(
+            self,
+            "AuthenticationIdentityRoute",
+            http_api=http_api,
+            route_key=HttpRouteKey.with_("/v1/identities/me", HttpMethod.GET),
+            integration=authentication_integration,
+            authorizer=session_route_authorizer,
+        )
 
     def _add_authorization(
         self,
@@ -183,6 +194,7 @@ class BffSubscriptionsAuthStack(Stack):
     ) -> HttpAuthorizer:
         env_slug = environment_config.env_slug
         cognito_domain = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/domain")
+        cognito_issuer_url = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/issuer-url")
         cognito_user_pool_id = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/user-pool-id")
         zone_name = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/dns/zone-name")
         redirect_uri = f"https://{_APP_SUBDOMAIN}.{zone_name}/api/auth/callback"
@@ -211,6 +223,7 @@ class BffSubscriptionsAuthStack(Stack):
                 "SESSIONS_TABLE_NAME": session_storage.table.table_name,
                 "SESSION_KEY_ARN": session_storage.key.key_arn,
                 "COGNITO_DOMAIN": cognito_domain,
+                "COGNITO_ISSUER_URL": cognito_issuer_url,
                 "COGNITO_USER_POOL_ID": cognito_user_pool_id,
                 "COGNITO_CLIENT_ID": web_client.client.user_pool_client_id,
                 "COGNITO_CLIENT_SECRET_ARN": web_client.secret.secret_arn,
@@ -222,6 +235,7 @@ class BffSubscriptionsAuthStack(Stack):
         session_storage.key.grant(authorization_session_function, "kms:Decrypt")
         session_storage.table.grant(authorization_session_function, "dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:DeleteItem")
         web_client.secret.grant_read(authorization_session_function)
+        authorization_session_function.add_to_role_policy(PolicyStatement(actions=["dynamodb:UpdateItem"], resources=[identities_table.table_arn]))
         authorization_session_function.add_to_role_policy(
             PolicyStatement(actions=["dynamodb:Query"], resources=[f"{identities_table.table_arn}/index/byIdentityId"])
         )

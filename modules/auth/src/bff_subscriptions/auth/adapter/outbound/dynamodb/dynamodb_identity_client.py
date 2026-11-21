@@ -40,20 +40,22 @@ class DynamoDbIdentityClient(IdentityClient):
     def find_by_subject(self, subject: str) -> Identity | None:
         response = self.identities.get_item(Key={"providerSubject": self._to_provider_subject(subject)}, ConsistentRead=True)
         item = response.get("Item")
-        return None if item is None else _to_identity(item)
+        return None if item is None else self._to_identity(item)
 
     def find_by_identity_id(self, identity_id: str) -> Identity | None:
         response = self.identities.query(IndexName="byIdentityId", KeyConditionExpression=Key("identityId").eq(identity_id), Limit=1)
         items = response["Items"]
-        return _to_identity(items[0]) if items else None
+        return self._to_identity(items[0]) if items else None
 
-    def create(self, subject: str, username: str) -> Identity:
+    def create(self, subject: str, username: str, email: str, email_verified: bool) -> Identity:
         identity_id = self.new_identity_id()
-        item = {
+        item: dict[str, str | bool] = {
             "providerSubject": self._to_provider_subject(subject),
             "identityId": identity_id,
             "personId": to_person_id(identity_id),
             "username": username,
+            "email": email,
+            "emailVerified": email_verified,
             "status": "active",
             "createdAt": self.clock().astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
         }
@@ -61,7 +63,18 @@ class DynamoDbIdentityClient(IdentityClient):
             self.identities.put_item(Item=item, ConditionExpression="attribute_not_exists(providerSubject)")
         except self.identities.meta.client.exceptions.ConditionalCheckFailedException:
             return self._find_created_meanwhile(subject)
-        return _to_identity(item)
+        return self._to_identity(item)
+
+    def update(self, identity: Identity) -> None:
+        try:
+            self.identities.update_item(
+                Key={"providerSubject": self._to_provider_subject(identity.subject)},
+                UpdateExpression="SET email = :email, emailVerified = :emailVerified",
+                ConditionExpression="identityId = :identityId",
+                ExpressionAttributeValues={":email": identity.email, ":emailVerified": identity.email_verified, ":identityId": identity.identity_id},
+            )
+        except self.identities.meta.client.exceptions.ConditionalCheckFailedException as error:
+            raise InternalServerError(f"identity {identity.identity_id!r} is no longer stored under its subject") from error
 
     def _find_created_meanwhile(self, subject: str) -> Identity:
         identity = self.find_by_subject(subject)
@@ -72,7 +85,17 @@ class DynamoDbIdentityClient(IdentityClient):
     def _to_provider_subject(self, subject: str) -> str:
         return f"cognito#{self.user_pool_id}#{subject}"
 
+    def _to_subject(self, provider_subject: str) -> str:
+        return provider_subject.removeprefix(f"cognito#{self.user_pool_id}#")
 
-def _to_identity(item: Mapping[str, object]) -> Identity:
-    person_id = item.get("personId")
-    return Identity(identity_id=str(item["identityId"]), person_id=None if person_id is None else str(person_id))
+    def _to_identity(self, item: Mapping[str, object]) -> Identity:
+        person_id = item.get("personId")
+        email = item.get("email")
+        email_verified = item.get("emailVerified")
+        return Identity(
+            identity_id=str(item["identityId"]),
+            subject=self._to_subject(str(item["providerSubject"])),
+            person_id=None if person_id is None else str(person_id),
+            email=None if email is None else str(email),
+            email_verified=None if email_verified is None else bool(email_verified),
+        )

@@ -33,10 +33,12 @@ class RefreshSessionUseCase(RefreshSessionPort):
             raise SessionNotFoundError
 
         tokens = self._refresh(old_session_id, session)
+        claims = self.authorization_server_client.get_token_claims(tokens.id_token)
         identity = self.identity_client.find_by_identity_id(session.identity_id)
         if identity is None:
             self.session_repository.delete(old_session_id)
             raise SessionNotFoundError
+        self.identity_client.update_email(claims)
 
         rotated_session = replace(
             session,

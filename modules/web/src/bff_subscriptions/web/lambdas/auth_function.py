@@ -8,12 +8,14 @@ from aws_lambda_powertools.utilities.typing import LambdaContext
 
 from bff_subscriptions.web.adapter.inbound.http import (
     callback_controller,
+    identity_controller,
     login_controller,
     logout_controller,
     refresh_controller,
     session_controller,
 )
 from bff_subscriptions.web.domain.port.inbound.complete_login_port import CompleteLoginPort
+from bff_subscriptions.web.domain.port.inbound.get_identity_port import GetIdentityPort
 from bff_subscriptions.web.domain.port.inbound.get_session_port import GetSessionPort
 from bff_subscriptions.web.domain.port.inbound.logout_port import LogoutPort
 from bff_subscriptions.web.domain.port.inbound.refresh_session_port import RefreshSessionPort
@@ -51,6 +53,11 @@ def refresh_session() -> Response[str]:
 @app.post("/auth/logout")
 def logout() -> Response[str]:
     return logout_controller.handle(app.current_event.raw_event, _build_logout_port())
+
+
+@app.get("/v1/identities/me")
+def get_identity() -> Response[str]:
+    return identity_controller.handle(app.current_event.raw_event, _build_get_identity_port())
 
 
 @lru_cache(maxsize=1)
@@ -141,6 +148,7 @@ def _build_refresh_session_port() -> RefreshSessionPort:
 
     import boto3
     import httpx
+    import jwt
 
     from bff_subscriptions.auth.config.identity_internal_client_config import build_identity_internal_client
     from bff_subscriptions.web.adapter.outbound.cognito.cognito_authorization_server_client import CognitoAuthorizationServerClient
@@ -152,6 +160,7 @@ def _build_refresh_session_port() -> RefreshSessionPort:
     from bff_subscriptions.web.domain.usecase.refresh_session_use_case import RefreshSessionUseCase
 
     dynamodb = _get_dynamodb()
+    issuer = read_env("COGNITO_ISSUER_URL")
 
     return RefreshSessionUseCase(
         session_repository=DynamoDbSessionRepository(table=dynamodb.Table(read_env("SESSIONS_TABLE_NAME"))),
@@ -162,9 +171,20 @@ def _build_refresh_session_port() -> RefreshSessionPort:
             redirect_uri=read_env("COGNITO_REDIRECT_URI"),
             http=httpx.Client(timeout=_COGNITO_TIMEOUT_SECONDS),
             read_client_secret=partial(get_client_secret, read_env("COGNITO_CLIENT_SECRET_ARN")),
+            jwks_client=jwt.PyJWKClient(f"{issuer}/.well-known/jwks.json", timeout=_COGNITO_TIMEOUT_SECONDS),
+            issuer=issuer,
         ),
         identity_client=InternalIdentityClient(identity_internal_client=build_identity_internal_client()),
     )
+
+
+@lru_cache(maxsize=1)
+def _build_get_identity_port() -> GetIdentityPort:
+    from bff_subscriptions.auth.config.identity_internal_client_config import build_identity_internal_client
+    from bff_subscriptions.web.adapter.outbound.internal.internal_identity_client import InternalIdentityClient
+    from bff_subscriptions.web.domain.usecase.get_identity_use_case import GetIdentityUseCase
+
+    return GetIdentityUseCase(identity_client=InternalIdentityClient(identity_internal_client=build_identity_internal_client()))
 
 
 @lru_cache(maxsize=1)

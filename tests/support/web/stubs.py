@@ -5,7 +5,7 @@ from typing import cast
 
 from aws_lambda_powertools.utilities.typing import LambdaContext
 
-from bff_subscriptions.web.domain.model.errors import InternalServerError, LoginRejectedError, SessionNotFoundError
+from bff_subscriptions.web.domain.model.errors import IdentityNotFoundError, InternalServerError, LoginRejectedError, SessionNotFoundError
 from bff_subscriptions.web.domain.model.identity import Identity, IdTokenClaims
 from bff_subscriptions.web.domain.model.login_screen import LoginScreen
 from bff_subscriptions.web.domain.model.login_state import LoginState
@@ -13,6 +13,7 @@ from bff_subscriptions.web.domain.model.session import Session
 from bff_subscriptions.web.domain.model.token import TokenSet
 from bff_subscriptions.web.domain.port.inbound.authorize_session_port import AuthorizeSessionInputValue, AuthorizeSessionPort
 from bff_subscriptions.web.domain.port.inbound.complete_login_port import CompleteLoginInputValue, CompleteLoginOutputValue, CompleteLoginPort
+from bff_subscriptions.web.domain.port.inbound.get_identity_port import GetIdentityInputValue, GetIdentityOutputValue, GetIdentityPort
 from bff_subscriptions.web.domain.port.inbound.get_session_port import GetSessionInputValue, GetSessionPort
 from bff_subscriptions.web.domain.port.inbound.logout_port import LogoutInputValue, LogoutPort
 from bff_subscriptions.web.domain.port.inbound.refresh_session_port import RefreshSessionInputValue, RefreshSessionOutputValue, RefreshSessionPort
@@ -106,11 +107,14 @@ class SessionRepositoryStub(SessionRepository):
 @dataclass
 class AuthorizationServerClientStub(AuthorizationServerClient):
     tokens: TokenSet = field(default_factory=lambda: TokenSet(id_token="id-token", refresh_token="refresh-token"))
-    claims: IdTokenClaims = field(default_factory=lambda: IdTokenClaims(subject="sub-ana", username="ana"))
+    claims: IdTokenClaims = field(
+        default_factory=lambda: IdTokenClaims(subject="sub-ana", username="ana", email="ana@example.com", email_verified=True)
+    )
     rejects: bool = False
     screens: list[LoginScreen] = field(default_factory=list)
     exchanged: list[tuple[str, str]] = field(default_factory=list)
     refreshed: list[str] = field(default_factory=list)
+    claimed: list[str] = field(default_factory=list)
 
     def build_authorization_url(self, state: str, code_challenge: str, screen: LoginScreen) -> str:
         self.screens.append(screen)
@@ -132,6 +136,7 @@ class AuthorizationServerClientStub(AuthorizationServerClient):
         return self.tokens
 
     def get_token_claims(self, id_token: str) -> IdTokenClaims:
+        self.claimed.append(id_token)
         return self.claims
 
 
@@ -139,6 +144,7 @@ class AuthorizationServerClientStub(AuthorizationServerClient):
 class IdentityClientStub(IdentityClient):
     by_subject: dict[str, Identity] = field(default_factory=dict)
     created: list[IdTokenClaims] = field(default_factory=list)
+    email_updates: list[IdTokenClaims] = field(default_factory=list)
 
     def find_by_subject(self, subject: str) -> Identity | None:
         return self.by_subject.get(subject)
@@ -148,7 +154,10 @@ class IdentityClientStub(IdentityClient):
 
     def create(self, claims: IdTokenClaims) -> Identity:
         self.created.append(claims)
-        return Identity(identity_id="identity-new", person_id=None)
+        return Identity(identity_id="identity-new", person_id=None, email=claims.email)
+
+    def update_email(self, claims: IdTokenClaims) -> None:
+        self.email_updates.append(claims)
 
 
 @dataclass
@@ -195,6 +204,18 @@ class GetSessionPortStub(GetSessionPort):
         if self.missing:
             raise SessionNotFoundError
         return SESSION
+
+
+@dataclass
+class GetIdentityPortStub(GetIdentityPort):
+    missing: bool = False
+    received: list[GetIdentityInputValue] = field(default_factory=list)
+
+    def handle(self, get_identity_input_value: GetIdentityInputValue) -> GetIdentityOutputValue:
+        self.received.append(get_identity_input_value)
+        if self.missing:
+            raise IdentityNotFoundError("no identity")
+        return GetIdentityOutputValue(identity_id="identity-ana", person_id="person-ana", email="ana@example.com")
 
 
 @dataclass

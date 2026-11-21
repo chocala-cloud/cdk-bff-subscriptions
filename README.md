@@ -7,14 +7,13 @@ context, and the routes that map its HTTP paths to Lambda functions.
 
 ## Stacks
 
-| Stack                                     | What it owns                                                                                                                    |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `BffSubscriptionsData-<env-slug>`         | `sessions` and `identities` tables, session KMS key, login-state secret, the web Cognito client and its secret                  |
-| `BffSubscriptions-<env-slug>`             | HTTP API (without a stage) and the parameters that publish it                                                                   |
-| `BffSubscriptionsAuth-<env-slug>`         | the `lambda-auth` functions, the `/auth/*` routes and their throttling, the session authorizer and its parameter, X-Ray, alarms |
-| `BffSubscriptions<Area>Routes-<env-slug>` | the routes of one area and their throttling: `Identity`, until `cdk-modulith-core` registers it                                 |
-| `BffSubscriptionsStage-<env-slug>`        | the `$default` stage: default and per-route throttling, access logs. Deployed after every stack with routes                     |
-| `GithubAccessBffSubscriptions-<env-slug>` | the GitHub Actions deploy and diff roles, deployed locally only                                                                 |
+| Stack                                     | What it owns                                                                                                                                             |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BffSubscriptionsData-<env-slug>`         | `sessions` and `identities` tables, session KMS key, login-state secret, the web Cognito client and its secret                                           |
+| `BffSubscriptions-<env-slug>`             | HTTP API (without a stage) and the parameters that publish it                                                                                            |
+| `BffSubscriptionsAuth-<env-slug>`         | the `lambda-auth` functions, the `/auth/*` routes and their throttling, `GET /v1/identities/me`, the session authorizer and its parameter, X-Ray, alarms |
+| `BffSubscriptionsStage-<env-slug>`        | the `$default` stage: default and per-route throttling, access logs. Deployed after every stack with routes                                              |
+| `GithubAccessBffSubscriptions-<env-slug>` | the GitHub Actions deploy and diff roles, deployed locally only                                                                                          |
 
 ## Modules
 
@@ -32,10 +31,10 @@ from an outbound adapter of its own (`adapter/outbound/internal/`). The callee b
 
 ## Routes
 
-| Stack                            | Routes                                                                                                  | Authorizer | Target                                     |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------ |
-| `BffSubscriptionsAuth`           | `GET /auth/login`, `GET /auth/callback`, `GET /auth/session`, `POST /auth/refresh`, `POST /auth/logout` | none       | this repo's `lambda-auth` functions        |
-| `BffSubscriptionsIdentityRoutes` | `GET /v1/identities/me`                                                                                 | `session`  | `cdk-modulith-core` identity `GetIdentity` |
+| Stack                  | Routes                                                                                                  | Authorizer | Target                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------ |
+| `BffSubscriptionsAuth` | `GET /auth/login`, `GET /auth/callback`, `GET /auth/session`, `POST /auth/refresh`, `POST /auth/logout` | none       | this repo's `lambda-auth` functions  |
+| `BffSubscriptionsAuth` | `GET /v1/identities/me`                                                                                 | `session`  | `lambda-auth`, from the identity row |
 
 The `session` authorizer passes `{identityId, personId?}` in `requestContext.authorizer.lambda`.
 
@@ -49,11 +48,11 @@ Lambda integration creates the invoke permission in that repository's stack, on 
 
 Two stacks cannot create the same route key: each prefix has one owner.
 
-| Prefix             | Owner                   | Registered today by                           |
-| ------------------ | ----------------------- | --------------------------------------------- |
-| `/auth/*`          | `cdk-bff-subscriptions` | `BffSubscriptionsAuth`                        |
-| `/v1/identities/*` | `cdk-modulith-core`     | `BffSubscriptionsIdentityRoutes`, until moved |
-| `/v1/people/*`     | `cdk-modulith-core`     | `cdk-modulith-core`                           |
+| Prefix             | Owner                   | Registered today by    |
+| ------------------ | ----------------------- | ---------------------- |
+| `/auth/*`          | `cdk-bff-subscriptions` | `BffSubscriptionsAuth` |
+| `/v1/identities/*` | `cdk-bff-subscriptions` | `BffSubscriptionsAuth` |
+| `/v1/people/*`     | `cdk-modulith-core`     | `cdk-modulith-core`    |
 
 A new prefix is added to this table before its first route is deployed.
 
@@ -103,27 +102,24 @@ Secrets Manager: `avila-labs/<env-slug>/cdk-bff-subscriptions/cognito/client-sec
 
 ### Read at deploy time
 
-| Parameter                                                                            | Producer                                |
-| ------------------------------------------------------------------------------------ | --------------------------------------- |
-| `/avila-labs/<env-slug>/cdk-platform-infra/cognito/{user-pool-id,domain,issuer-url}` | `cdk-platform-infra`                    |
-| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-subscriptions-<env-slug>/url`  | `web-subscriptions`                     |
-| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-landing-<env-slug>/url`        | `web-subscriptions`                     |
-| `/avila-labs/<env-slug>/cdk-modulith-core/identity/get-identity-function-arn`        | `cdk-modulith-core` (module `identity`) |
+| Parameter                                                                            | Producer             |
+| ------------------------------------------------------------------------------------ | -------------------- |
+| `/avila-labs/<env-slug>/cdk-platform-infra/cognito/{user-pool-id,domain,issuer-url}` | `cdk-platform-infra` |
+| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-subscriptions-<env-slug>/url`  | `web-subscriptions`  |
+| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-landing-<env-slug>/url`        | `web-subscriptions`  |
 
 ## Commands
 
-| Command                                  | What it does                                                                                                 |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `make install`                           | `uv sync` and the pre-commit hooks                                                                           |
-| `make check`                             | pre-commit, mypy, import-linter, complexipy, coverage, synth                                                 |
-| `make test-int test-func`                | integration and functional layers (Docker)                                                                   |
-| `make test-pkg`                          | builds `dist/web/package` and runs it in the arm64 Lambda image (Docker)                                     |
-| `make diff-dev`, `make diff-prod`        | `cdk diff` of every stack but the access one                                                                 |
-| `make deploy-dev`                        | deploys every stack but the access one to dev; `make deploy-prod` is run by the owner only                   |
-| `make diff-routes-dev ROUTES=Identity`   | `cdk diff` of one routes stack and the stage                                                                 |
-| `make deploy-routes-dev ROUTES=Identity` | deploys only that routes stack and the stage (`--exclusively`); the `-prod` twins are run by the owner only  |
-| `make deploy-github-stack-dev`           | deploys the GitHub Actions roles; `make deploy-github-stack-prod` too, both run by the owner only            |
-| `make migrate-identities-dev`            | dry run of the identities migration; `APPLY=1` writes it; `make migrate-identities-prod` is run by the owner |
+| Command                           | What it does                                                                                                 |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `make install`                    | `uv sync` and the pre-commit hooks                                                                           |
+| `make check`                      | pre-commit, mypy, import-linter, complexipy, coverage, synth                                                 |
+| `make test-int test-func`         | integration and functional layers (Docker)                                                                   |
+| `make test-pkg`                   | builds `dist/web/package` and runs it in the arm64 Lambda image (Docker)                                     |
+| `make diff-dev`, `make diff-prod` | `cdk diff` of every stack but the access one                                                                 |
+| `make deploy-dev`                 | deploys every stack but the access one to dev; `make deploy-prod` is run by the owner only                   |
+| `make deploy-github-stack-dev`    | deploys the GitHub Actions roles; `make deploy-github-stack-prod` too, both run by the owner only            |
+| `make migrate-identities-dev`     | dry run of the identities migration; `APPLY=1` writes it; `make migrate-identities-prod` is run by the owner |
 
 ## Migrating identities from `cdk-modulith-core`
 

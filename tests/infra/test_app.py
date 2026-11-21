@@ -32,8 +32,6 @@ def test_app_creates_every_stack_for_every_environment(tmp_path: Path) -> None:
         ("BffSubscriptionsCloudWatch-production", "792289066708", "eu-west-1", True),
         ("BffSubscriptionsData-development", "068889454979", "eu-west-1", False),
         ("BffSubscriptionsData-production", "792289066708", "eu-west-1", True),
-        ("BffSubscriptionsIdentityRoutes-development", "068889454979", "eu-west-1", False),
-        ("BffSubscriptionsIdentityRoutes-production", "792289066708", "eu-west-1", True),
         ("BffSubscriptionsStage-development", "068889454979", "eu-west-1", False),
         ("BffSubscriptionsStage-production", "792289066708", "eu-west-1", True),
         ("GithubAccessBffSubscriptions-development", "068889454979", "eu-west-1", False),
@@ -57,18 +55,6 @@ def test_auth_stack_is_deployed_after_the_api_and_the_data_stacks(tmp_path: Path
 
 
 @pytest.mark.parametrize("env_slug", ["development", "production"])
-def test_identity_routes_stack_is_deployed_after_the_api_and_its_authorizer(tmp_path: Path, env_slug: str) -> None:
-    assembly = build_app(code_path=tmp_path).synth()
-
-    dependencies = assembly.get_stack_by_name(f"BffSubscriptionsIdentityRoutes-{env_slug}").dependencies
-
-    assert sorted(dependency.id for dependency in dependencies if not dependency.id.endswith(".assets")) == [
-        f"BffSubscriptions-{env_slug}",
-        f"BffSubscriptionsAuth-{env_slug}",
-    ]
-
-
-@pytest.mark.parametrize("env_slug", ["development", "production"])
 def test_cloudwatch_stack_is_deployed_after_the_auth_stack_and_only_needs_it(tmp_path: Path, env_slug: str) -> None:
     assembly = build_app(code_path=tmp_path).synth()
 
@@ -86,7 +72,6 @@ def test_stage_stack_is_deployed_after_every_stack_with_routes(tmp_path: Path, e
     assert sorted(dependency.id for dependency in dependencies if not dependency.id.endswith(".assets")) == [
         f"BffSubscriptions-{env_slug}",
         f"BffSubscriptionsAuth-{env_slug}",
-        f"BffSubscriptionsIdentityRoutes-{env_slug}",
     ]
 
 
@@ -101,7 +86,6 @@ def test_deploy_selection_never_includes_the_access_stack(tmp_path: Path, env_sl
         f"BffSubscriptionsAuth-{env_slug}",
         f"BffSubscriptionsCloudWatch-{env_slug}",
         f"BffSubscriptionsData-{env_slug}",
-        f"BffSubscriptionsIdentityRoutes-{env_slug}",
         f"BffSubscriptionsStage-{env_slug}",
     ]
 
