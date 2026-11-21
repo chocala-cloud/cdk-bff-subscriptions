@@ -8,7 +8,7 @@ from aws_cdk.assertions import Match, Template
 from infra.config.environment import EnvironmentConfig, EnvironmentName
 from infra.stacks.bff_subscriptions_data_stack import BffSubscriptionsDataStack
 from tests.support.cdk_app import create_app
-from tests.support.factory.config import TEST_ACCOUNT, create_config
+from tests.support.factory.config import TEST_ACCOUNT, TEST_EXTRA_CALLBACK_URL, TEST_EXTRA_LOGOUT_URL, create_config
 
 pytestmark = pytest.mark.infra
 
@@ -205,6 +205,27 @@ def test_web_client_returns_to_the_app_callback_and_logs_out_to_the_landing(env:
         {
             "CallbackURLs": [{"Fn::Join": ["", ["https://app.", {"Ref": zone_name}, "/api/auth/callback"]]}],
             "LogoutURLs": [{"Fn::Join": ["", ["https://", {"Ref": zone_name}]]}],
+        },
+    )
+
+
+def test_web_client_also_returns_to_the_extra_callbacks_and_logs_out_to_the_extra_logout_urls() -> None:
+    template = _synth(
+        create_config(
+            extra_callback_urls=(TEST_EXTRA_CALLBACK_URL, "https://preview.test/api/auth/callback"), extra_logout_urls=(TEST_EXTRA_LOGOUT_URL,)
+        )
+    )
+    zone_name = _ssm_parameter(template, "/avila-labs/development/cdk-platform-infra/dns/zone-name")
+
+    template.has_resource_properties(
+        "AWS::Cognito::UserPoolClient",
+        {
+            "CallbackURLs": [
+                {"Fn::Join": ["", ["https://app.", {"Ref": zone_name}, "/api/auth/callback"]]},
+                "https://localhost:3001/api/auth/callback",
+                "https://preview.test/api/auth/callback",
+            ],
+            "LogoutURLs": [{"Fn::Join": ["", ["https://", {"Ref": zone_name}]]}, "http://localhost:3000"],
         },
     )
 

@@ -45,13 +45,16 @@ _CACHED_BUILDERS = (auth_function._get_dynamodb, *_PORT_BUILDERS)
 class FakeCognito:
     issuer: str
     email: str = "ana@example.com"
-    challenges: dict[str, str] = field(default_factory=dict)
+    authorizations: dict[str, tuple[str, str]] = field(default_factory=dict)
+
+    def issue_code(self, code: str, authorize: dict[str, list[str]]) -> None:
+        self.authorizations[code] = (authorize["code_challenge"][0], authorize["redirect_uri"][0])
 
     def answer_token_request(self, request: httpx.Request) -> httpx.Response:
         form = {name: values[0] for name, values in parse_qs(request.content.decode()).items()}
         if form["grant_type"] == "authorization_code":
-            # Cognito's own PKCE check: the verifier from the login cookie must hash to the challenge it was given
-            assert _build_code_challenge(form["code_verifier"]) == self.challenges.pop(form["code"])
+            # Cognito's own checks: the verifier hashes to the challenge, and the redirect_uri is the authorize one
+            assert (_build_code_challenge(form["code_verifier"]), form["redirect_uri"]) == self.authorizations.pop(form["code"])
         return httpx.Response(200, json={"id_token": self._sign_id_token(), "access_token": "access", "refresh_token": "refresh"})
 
     def _sign_id_token(self) -> str:
@@ -98,6 +101,8 @@ def platform(monkeypatch: pytest.MonkeyPatch, httpserver: HTTPServer) -> Iterato
             "COGNITO_CLIENT_SECRET_ARN": boto3.client("secretsmanager").create_secret(Name="client-secret", SecretString="secret-1")["ARN"],
             "COGNITO_REDIRECT_URI": "https://app.test/api/auth/callback",
             "COGNITO_LOGOUT_URI": "https://landing.test",
+            "COGNITO_EXTRA_REDIRECT_URIS": "https://localhost:3001/api/auth/callback",
+            "COGNITO_EXTRA_LOGOUT_URIS": "http://localhost:3000",
             "IDENTITIES_TABLE_ARN": identities.table_arn,
         }.items():
             monkeypatch.setenv(name, value)
@@ -124,11 +129,13 @@ def _create_identities_table() -> Table:
     return table
 
 
-def _event(name: str, *, cookies: list[str] | None = None, query: dict[str, str] | None = None) -> dict[str, Any]:
+def _event(name: str, *, cookies: list[str] | None = None, query: dict[str, str] | None = None, forwarded_host: str | None = None) -> dict[str, Any]:
     event = load_event("functional", name)
     event["cookies"] = cookies or []
     if query is not None:
         event["queryStringParameters"] = query
+    if forwarded_host is not None:
+        event["headers"]["x-forwarded-host"] = forwarded_host
     return event
 
 
@@ -140,7 +147,7 @@ def _log_in(platform: Platform) -> str:
     context = create_lambda_context()
     login = auth_function.handler(_event("login"), context)
     authorize = parse_qs(urlsplit(login["headers"]["Location"]).query)
-    platform.cognito.challenges["code-1"] = authorize["code_challenge"][0]
+    platform.cognito.issue_code("code-1", authorize)
     callback = auth_function.handler(
         _event("callback", cookies=[_cookie(login["cookies"][0])], query={"code": "code-1", "state": authorize["state"][0]}), context
     )
@@ -158,7 +165,7 @@ def test_a_person_logs_in_reads_the_session_refreshes_and_logs_out(platform: Pla
 
     login = auth_function.handler(_event("login"), context)
     authorize = parse_qs(urlsplit(login["headers"]["Location"]).query)
-    platform.cognito.challenges["code-1"] = authorize["code_challenge"][0]
+    platform.cognito.issue_code("code-1", authorize)
 
     callback = auth_function.handler(
         _event("callback", cookies=[_cookie(login["cookies"][0])], query={"code": "code-1", "state": authorize["state"][0]}), context
@@ -189,13 +196,35 @@ def test_a_person_logs_in_reads_the_session_refreshes_and_logs_out(platform: Pla
     assert auth_function.handler(_event("session", cookies=[rotated_session_cookie]), context)["statusCode"] == 401
 
 
+def test_a_person_signs_in_and_out_from_the_local_web(platform: Platform) -> None:
+    context = create_lambda_context()
+
+    login = auth_function.handler(_event("login", forwarded_host="localhost:3001"), context)
+    authorize = parse_qs(urlsplit(login["headers"]["Location"]).query)
+    platform.cognito.issue_code("code-1", authorize)
+    callback = auth_function.handler(
+        _event("callback", cookies=[_cookie(login["cookies"][0])], query={"code": "code-1", "state": authorize["state"][0]}), context
+    )
+    logout = auth_function.handler(_event("logout", cookies=[_cookie(callback["cookies"][0])], forwarded_host="localhost:3001"), context)
+
+    assert authorize["redirect_uri"] == ["https://localhost:3001/api/auth/callback"]
+    assert (callback["statusCode"], callback["headers"]["Location"]) == (302, "/invite/abc")
+    assert logout["headers"]["Location"] == "https://auth.test/logout?client_id=client-1&logout_uri=http%3A%2F%2Flocalhost%3A3000"
+
+
+def test_a_login_from_an_unlisted_host_returns_to_the_app(platform: Platform) -> None:
+    login = auth_function.handler(_event("login", forwarded_host="evil.test"), create_lambda_context())
+
+    assert parse_qs(urlsplit(login["headers"]["Location"]).query)["redirect_uri"] == ["https://app.test/api/auth/callback"]
+
+
 def test_a_first_login_creates_the_identity_and_its_person_id_in_the_auth_function(platform: Platform) -> None:
     provider_subject = {"providerSubject": f"cognito#{_USER_POOL_ID}#sub-ana"}
     platform.identities.delete_item(Key=provider_subject)
     context = create_lambda_context()
     login = auth_function.handler(_event("login"), context)
     authorize = parse_qs(urlsplit(login["headers"]["Location"]).query)
-    platform.cognito.challenges["code-1"] = authorize["code_challenge"][0]
+    platform.cognito.issue_code("code-1", authorize)
 
     callback = auth_function.handler(
         _event("callback", cookies=[_cookie(login["cookies"][0])], query={"code": "code-1", "state": authorize["state"][0]}), context

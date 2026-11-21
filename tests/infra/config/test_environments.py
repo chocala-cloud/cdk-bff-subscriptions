@@ -29,3 +29,14 @@ def test_github_deploys_main_in_dev_and_owner_tags_in_prod() -> None:
 
     assert (development.deploy_ref, development.deploy_actor_id) == ("refs/heads/main", None)
     assert (production.deploy_ref, production.deploy_actor_id) == ("refs/tags/v*", "12084834")
+
+
+def test_only_development_lets_the_local_web_sign_in() -> None:
+    development = environments["DEVELOPMENT"]
+    production = environments["PRODUCTION"]
+
+    assert (development.extra_callback_urls, development.extra_logout_urls) == (
+        ("https://localhost:3001/api/auth/callback",),
+        ("http://localhost:3000",),
+    )
+    assert (production.extra_callback_urls, production.extra_logout_urls) == ((), ())

@@ -15,7 +15,7 @@ def test_login_passes_return_to_and_the_sign_in_screen_to_the_port() -> None:
 
     handle(load_event("unit", "login"), port)
 
-    assert port.received == [StartLoginInputValue(return_to="/invite/abc", screen=LoginScreen.SIGN_IN)]
+    assert port.received == [StartLoginInputValue(return_to="/invite/abc", screen=LoginScreen.SIGN_IN, forwarded_host_name=None)]
 
 
 @pytest.mark.parametrize(
@@ -30,7 +30,17 @@ def test_only_screen_signup_asks_for_the_sign_up_screen(screen: str, expected: L
 
     handle(event, port)
 
-    assert port.received == [StartLoginInputValue(return_to="/invite/abc", screen=expected)]
+    assert port.received == [StartLoginInputValue(return_to="/invite/abc", screen=expected, forwarded_host_name=None)]
+
+
+def test_login_passes_the_forwarded_host_name_to_the_port() -> None:
+    event = load_event("unit", "login")
+    event["headers"]["x-forwarded-host"] = "localhost:3001"
+    port = StartLoginPortStub()
+
+    handle(event, port)
+
+    assert [received.forwarded_host_name for received in port.received] == ["localhost"]
 
 
 def test_login_redirects_to_cognito_with_a_ten_minute_login_cookie() -> None:

@@ -11,6 +11,8 @@ environments: dict[EnvironmentName, EnvironmentConfig] = {
         region=REGION,
         termination_protection=False,
         github=GithubConfig(deploy_ref="refs/heads/main"),
+        extra_callback_urls=("https://localhost:3001/api/auth/callback",),
+        extra_logout_urls=("http://localhost:3000",),
     ),
     "PRODUCTION": EnvironmentConfig(
         env="PRODUCTION",

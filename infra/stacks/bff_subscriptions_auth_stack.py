@@ -113,6 +113,8 @@ class BffSubscriptionsAuthStack(Stack):
                 "COGNITO_CLIENT_SECRET_ARN": web_client.secret.secret_arn,
                 "COGNITO_REDIRECT_URI": redirect_uri,
                 "COGNITO_LOGOUT_URI": landing_url,
+                "COGNITO_EXTRA_REDIRECT_URIS": ",".join(environment_config.extra_callback_urls),
+                "COGNITO_EXTRA_LOGOUT_URIS": ",".join(environment_config.extra_logout_urls),
                 "IDENTITIES_TABLE_ARN": identities_table.table_arn,
                 "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authentication",
             },
@@ -196,8 +198,6 @@ class BffSubscriptionsAuthStack(Stack):
         cognito_domain = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/domain")
         cognito_issuer_url = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/issuer-url")
         cognito_user_pool_id = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/cognito/user-pool-id")
-        zone_name = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/dns/zone-name")
-        redirect_uri = f"https://{_APP_SUBDOMAIN}.{zone_name}/api/auth/callback"
 
         authorization_lambda_log_group = LogGroup(
             self,
@@ -227,7 +227,6 @@ class BffSubscriptionsAuthStack(Stack):
                 "COGNITO_USER_POOL_ID": cognito_user_pool_id,
                 "COGNITO_CLIENT_ID": web_client.client.user_pool_client_id,
                 "COGNITO_CLIENT_SECRET_ARN": web_client.secret.secret_arn,
-                "COGNITO_REDIRECT_URI": redirect_uri,
                 "IDENTITIES_TABLE_ARN": identities_table.table_arn,
                 "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authorization",
             },

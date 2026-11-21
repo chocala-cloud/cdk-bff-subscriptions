@@ -91,7 +91,6 @@ def platform(monkeypatch: pytest.MonkeyPatch, httpserver: HTTPServer) -> Iterato
             "COGNITO_USER_POOL_ID": _USER_POOL_ID,
             "COGNITO_CLIENT_ID": _CLIENT_ID,
             "COGNITO_CLIENT_SECRET_ARN": boto3.client("secretsmanager").create_secret(Name="client-secret", SecretString="secret-1")["ARN"],
-            "COGNITO_REDIRECT_URI": "https://app.test/api/auth/callback",
             "IDENTITIES_TABLE_ARN": identities.table_arn,
         }.items():
             monkeypatch.setenv(name, value)

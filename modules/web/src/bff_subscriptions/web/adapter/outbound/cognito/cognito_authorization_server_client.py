@@ -17,20 +17,18 @@ from bff_subscriptions.web.domain.port.outbound.authorization_server_client impo
 class CognitoAuthorizationServerClient(AuthorizationServerClient):
     domain: str
     client_id: str
-    redirect_uri: str
-    logout_uri: str | None = None
     http: httpx.Client | None = None
     read_client_secret: Callable[[], str] | None = None
     jwks_client: jwt.PyJWKClient | None = None
     issuer: str | None = None
 
-    def build_authorization_url(self, state: str, code_challenge: str, screen: LoginScreen) -> str:
+    def build_authorization_url(self, state: str, code_challenge: str, screen: LoginScreen, redirect_uri: str) -> str:
         path = "signup" if screen is LoginScreen.SIGN_UP else "oauth2/authorize"
         query = urlencode(
             {
                 "response_type": "code",
                 "client_id": self.client_id,
-                "redirect_uri": self.redirect_uri,
+                "redirect_uri": redirect_uri,
                 "scope": "openid email",
                 "state": state,
                 "code_challenge": code_challenge,
@@ -39,15 +37,13 @@ class CognitoAuthorizationServerClient(AuthorizationServerClient):
         )
         return f"https://{self.domain}/{path}?{query}"
 
-    def build_logout_url(self) -> str:
-        if self.logout_uri is None:
-            raise InternalServerError("authorization server client was built without a logout uri")
-        query = urlencode({"client_id": self.client_id, "logout_uri": self.logout_uri})
+    def build_logout_url(self, logout_uri: str) -> str:
+        query = urlencode({"client_id": self.client_id, "logout_uri": logout_uri})
         return f"https://{self.domain}/logout?{query}"
 
-    def exchange_code(self, code: str, code_verifier: str) -> TokenSet:
+    def exchange_code(self, code: str, code_verifier: str, redirect_uri: str) -> TokenSet:
         tokens = self._request_tokens(
-            {"grant_type": "authorization_code", "code": code, "redirect_uri": self.redirect_uri, "code_verifier": code_verifier}
+            {"grant_type": "authorization_code", "code": code, "redirect_uri": redirect_uri, "code_verifier": code_verifier}
         )
         return TokenSet(id_token=tokens["id_token"], refresh_token=tokens["refresh_token"])
 

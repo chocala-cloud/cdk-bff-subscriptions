@@ -32,7 +32,6 @@ _ENVIRONMENT = {
     "COGNITO_USER_POOL_ID": "eu-west-1_test",
     "COGNITO_CLIENT_ID": "client-1",
     "COGNITO_CLIENT_SECRET_ARN": "arn:aws:secretsmanager:eu-west-1:111111111111:secret:client-secret",
-    "COGNITO_REDIRECT_URI": "https://app.test/api/auth/callback",
     "IDENTITIES_TABLE_ARN": "arn:aws:dynamodb:eu-west-1:111111111111:table/identities",
 }
 

@@ -8,7 +8,7 @@ import pytest
 from aws_cdk.assertions import Match, Template
 
 from infra.config.environment import EnvironmentConfig
-from tests.support.factory.config import create_config
+from tests.support.factory.config import TEST_EXTRA_CALLBACK_URL, TEST_EXTRA_LOGOUT_URL, create_config
 from tests.support.stacks import create_stacks
 
 pytestmark = pytest.mark.infra
@@ -265,14 +265,28 @@ def test_authentication_function_gets_exactly_the_environment_of_its_six_routes(
         "COGNITO_CLIENT_SECRET_ARN": _CLIENT_SECRET_ARN,
         "COGNITO_REDIRECT_URI": {"Fn::Join": ["", ["https://app.", zone_name, "/api/auth/callback"]]},
         "COGNITO_LOGOUT_URI": {"Fn::Join": ["", ["https://", zone_name]]},
+        "COGNITO_EXTRA_REDIRECT_URIS": "",
+        "COGNITO_EXTRA_LOGOUT_URIS": "",
         "IDENTITIES_TABLE_ARN": _IDENTITIES_TABLE_ARN,
         "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authentication",
     }
 
 
-def test_authorizer_function_gets_exactly_its_environment(dev: Template) -> None:
-    zone_name = _ssm(dev, "/avila-labs/development/cdk-platform-infra/dns/zone-name")
+def test_authentication_function_gets_the_extra_urls_joined_by_commas(tmp_path: Path) -> None:
+    config = create_config(
+        extra_callback_urls=(TEST_EXTRA_CALLBACK_URL, "https://preview.test/api/auth/callback"),
+        extra_logout_urls=(TEST_EXTRA_LOGOUT_URL, "https://preview.test"),
+    )
 
+    environment = _function(_synth(config, tmp_path), _AUTHENTICATION)["Properties"]["Environment"]["Variables"]
+
+    assert (environment["COGNITO_EXTRA_REDIRECT_URIS"], environment["COGNITO_EXTRA_LOGOUT_URIS"]) == (
+        "https://localhost:3001/api/auth/callback,https://preview.test/api/auth/callback",
+        "http://localhost:3000,https://preview.test",
+    )
+
+
+def test_authorizer_function_gets_exactly_its_environment(dev: Template) -> None:
     environment = _function(dev, _AUTHORIZATION)["Properties"]["Environment"]["Variables"]
 
     assert environment == {
@@ -283,7 +297,6 @@ def test_authorizer_function_gets_exactly_its_environment(dev: Template) -> None
         "COGNITO_USER_POOL_ID": _ssm(dev, "/avila-labs/development/cdk-platform-infra/cognito/user-pool-id"),
         "COGNITO_CLIENT_ID": _COGNITO_CLIENT_ID,
         "COGNITO_CLIENT_SECRET_ARN": _CLIENT_SECRET_ARN,
-        "COGNITO_REDIRECT_URI": {"Fn::Join": ["", ["https://app.", zone_name, "/api/auth/callback"]]},
         "IDENTITIES_TABLE_ARN": _IDENTITIES_TABLE_ARN,
         "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authorization",
     }

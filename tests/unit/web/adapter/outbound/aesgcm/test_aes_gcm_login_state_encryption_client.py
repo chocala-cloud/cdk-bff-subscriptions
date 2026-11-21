@@ -10,11 +10,13 @@ from tests.support.web.stubs import NOW
 pytestmark = pytest.mark.unit
 
 _SECRET = "login-state-secret-1"  # noqa: S105  # a test value, not a real secret
-_LOGIN_STATE = LoginState(state="state-1", code_verifier="verifier-1", return_to="/invite/abc", issued_at=NOW)
+_LOGIN_STATE = LoginState(
+    state="state-1", code_verifier="verifier-1", return_to="/invite/abc", redirect_uri="https://localhost:3001/api/auth/callback", issued_at=NOW
+)
 # Sealed once with _SECRET: pins the key derivation, the nonce size and the associated data
 _SEALED = (
-    "gwEAqD8FtWv3svR1psPE3N2zLJXoU7I4OHiq28ecYT_78WR8VrAA3kqXbQHvdC9awaaqZwgq43VGCMdv-lgYfXO9VQU-kOr_BJ53L3NWOuBt8oxl"
-    "8s7F5SpDDRWj7foQbXHmVjBYd_vrCtbxDH67aA8EpCIOwYUyySbYpMbgWNJtHKJiCn7hk8DrOWnKJODrNQ"
+    "msEo_h7waraOhVHgCw0D7j8j1aScq6pGpmQdANZ6uQHrhQobvCXqhobHCU6OVa9cvbiasWASy85CWDe_HNU6WTRiMTFmJRMJVPLY4Fi02y8IUIpR"
+    "st9X0MumjdXGX8fcz9gfjUB1O593qT8XzU6ZG3wcPd9Jw20BnhctpVGRdlQZYDK4t0YcpIkBuYWSfN6YCJixEfFQCth4a2It1sUb6feKpaFY728AoNaON2gDugXPodGhyONZnSNVKDfOHbHFzhdVAGt7UXSV2xFA"
 )
 
 
