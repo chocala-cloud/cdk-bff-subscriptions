@@ -1,0 +1,9 @@
+{
+  "statusCode": 401,
+  "body": null,
+  "isBase64Encoded": false,
+  "headers": {
+    "Cache-Control": "private, no-store"
+  },
+  "cookies": []
+}

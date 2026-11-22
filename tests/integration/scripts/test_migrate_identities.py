@@ -1,13 +1,9 @@
-import uuid
-from typing import Any
-
 import pytest
-from mypy_boto3_dynamodb.service_resource import DynamoDBServiceResource, Table
+from mypy_boto3_dynamodb.service_resource import Table
 
 from bff_subscriptions.auth.adapter.outbound.dynamodb.dynamodb_identity_client import DynamoDbIdentityClient
 from bff_subscriptions.auth.domain.model.identity import Identity
 from scripts.migrate_identities import MigratedIdentity, Outcome, PersonIdSource, migrate_identities
-from tests.support.tables import create_table_from_data_stack
 
 pytestmark = pytest.mark.integration
 
@@ -19,42 +15,12 @@ _LEO_PERSON = "01KAB2C3D4BJSWVF2XN63Z44G7"
 _ANA_KEY = {"providerSubject": f"cognito#{_USER_POOL_ID}#sub-ana"}
 
 
-@pytest.fixture
-def modulith_identities(dynamodb: DynamoDBServiceResource) -> Table:
-    # Mirrors the identities table of cdk-modulith-core: personId is absent until the person is linked
-    return dynamodb.create_table(
-        TableName=f"modulith-identities-{uuid.uuid4()}",
-        KeySchema=[{"AttributeName": "providerSubject", "KeyType": "HASH"}],
-        AttributeDefinitions=[{"AttributeName": "providerSubject", "AttributeType": "S"}],
-        BillingMode="PAY_PER_REQUEST",
-    )
-
-
-@pytest.fixture
-def identities(dynamodb: DynamoDBServiceResource) -> Table:
-    return create_table_from_data_stack(dynamodb, "IdentitiesTable")
-
-
-def _create_modulith_item(subject: str, identity_id: str, *, person_id: str | None = None) -> dict[str, Any]:
-    item = {
-        "providerSubject": f"cognito#{_USER_POOL_ID}#{subject}",
-        "identityId": identity_id,
-        "userId": subject,
-        "username": subject.removeprefix("sub-"),
-        "status": "active",
-        "createdAt": "2026-11-01T09:00:00.000Z",
-        "updatedAt": "2026-11-02T09:00:00.000Z",
-    }
-    return item if person_id is None else item | {"personId": person_id}
-
-
-def test_linked_identity_is_copied_with_its_ids_and_only_the_attributes_auth_owns(modulith_identities: Table, identities: Table) -> None:
-    modulith_identities.put_item(Item=_create_modulith_item("sub-ana", _ANA, person_id=_ANA_PERSON))
-
-    migrated = migrate_identities(modulith_identities, identities, apply=True)
+@pytest.mark.dynamodb_items("modulith_identities", "ana_linked.json")
+def test_linked_identity_is_copied_with_its_ids_and_only_the_attributes_auth_owns(modulith_identities_table: Table, identities_table: Table) -> None:
+    migrated = migrate_identities(modulith_identities_table, identities_table, apply=True)
 
     assert migrated == (MigratedIdentity(identity_id=_ANA, outcome=Outcome.COPIED, person_id_source=PersonIdSource.STORED),)
-    assert identities.get_item(Key=_ANA_KEY)["Item"] == {
+    assert identities_table.get_item(Key=_ANA_KEY)["Item"] == {
         "providerSubject": f"cognito#{_USER_POOL_ID}#sub-ana",
         "identityId": _ANA,
         "personId": _ANA_PERSON,
@@ -64,60 +30,55 @@ def test_linked_identity_is_copied_with_its_ids_and_only_the_attributes_auth_own
     }
 
 
-def test_identity_without_a_person_yet_gets_the_derived_person_id(modulith_identities: Table, identities: Table) -> None:
-    modulith_identities.put_item(Item=_create_modulith_item("sub-leo", _LEO))
-
-    migrated = migrate_identities(modulith_identities, identities, apply=True)
+@pytest.mark.dynamodb_items("modulith_identities", "leo_not_linked.json")
+def test_identity_without_a_person_yet_gets_the_derived_person_id(modulith_identities_table: Table, identities_table: Table) -> None:
+    migrated = migrate_identities(modulith_identities_table, identities_table, apply=True)
 
     assert migrated == (MigratedIdentity(identity_id=_LEO, outcome=Outcome.COPIED, person_id_source=PersonIdSource.DERIVED),)
-    assert identities.get_item(Key={"providerSubject": f"cognito#{_USER_POOL_ID}#sub-leo"})["Item"]["personId"] == _LEO_PERSON
+    assert identities_table.get_item(Key={"providerSubject": f"cognito#{_USER_POOL_ID}#sub-leo"})["Item"]["personId"] == _LEO_PERSON
 
 
-def test_person_id_that_is_not_the_derived_one_is_kept_and_reported(modulith_identities: Table, identities: Table) -> None:
-    modulith_identities.put_item(Item=_create_modulith_item("sub-ana", _ANA, person_id=_LEO_PERSON))
-
-    migrated = migrate_identities(modulith_identities, identities, apply=True)
+@pytest.mark.dynamodb_items("modulith_identities", "ana_with_another_person.json")
+def test_person_id_that_is_not_the_derived_one_is_kept_and_reported(modulith_identities_table: Table, identities_table: Table) -> None:
+    migrated = migrate_identities(modulith_identities_table, identities_table, apply=True)
 
     assert migrated == (MigratedIdentity(identity_id=_ANA, outcome=Outcome.COPIED, person_id_source=PersonIdSource.MISMATCHED),)
-    assert identities.get_item(Key=_ANA_KEY)["Item"]["personId"] == _LEO_PERSON
+    assert identities_table.get_item(Key=_ANA_KEY)["Item"]["personId"] == _LEO_PERSON
 
 
-def test_dry_run_reports_the_copies_and_writes_nothing(modulith_identities: Table, identities: Table) -> None:
-    modulith_identities.put_item(Item=_create_modulith_item("sub-ana", _ANA, person_id=_ANA_PERSON))
-    modulith_identities.put_item(Item=_create_modulith_item("sub-leo", _LEO))
-
-    migrated = migrate_identities(modulith_identities, identities, apply=False)
+@pytest.mark.dynamodb_items("modulith_identities", "ana_linked.json", "leo_not_linked.json")
+def test_dry_run_reports_the_copies_and_writes_nothing(modulith_identities_table: Table, identities_table: Table) -> None:
+    migrated = migrate_identities(modulith_identities_table, identities_table, apply=False)
 
     assert {(identity.identity_id, identity.outcome) for identity in migrated} == {(_ANA, Outcome.WOULD_COPY), (_LEO, Outcome.WOULD_COPY)}
-    assert identities.scan()["Count"] == 0
+    assert identities_table.scan()["Count"] == 0
 
 
-def test_second_run_finds_every_identity_already_migrated(modulith_identities: Table, identities: Table) -> None:
-    modulith_identities.put_item(Item=_create_modulith_item("sub-ana", _ANA, person_id=_ANA_PERSON))
-    migrate_identities(modulith_identities, identities, apply=True)
+@pytest.mark.dynamodb_items("modulith_identities", "ana_linked.json")
+def test_second_run_finds_every_identity_already_migrated(modulith_identities_table: Table, identities_table: Table) -> None:
+    migrate_identities(modulith_identities_table, identities_table, apply=True)
 
-    migrated = migrate_identities(modulith_identities, identities, apply=True)
+    migrated = migrate_identities(modulith_identities_table, identities_table, apply=True)
 
     assert [identity.outcome for identity in migrated] == [Outcome.ALREADY_MIGRATED]
-    assert identities.scan()["Count"] == 1
+    assert identities_table.scan()["Count"] == 1
 
 
-def test_subject_that_got_another_identity_before_the_migration_is_a_conflict_and_keeps_it(modulith_identities: Table, identities: Table) -> None:
-    modulith_identities.put_item(Item=_create_modulith_item("sub-ana", _ANA, person_id=_ANA_PERSON))
-    DynamoDbIdentityClient(identities=identities, user_pool_id=_USER_POOL_ID, new_identity_id=lambda: _LEO).create(
-        "sub-ana", "ana", "ana@example.com", True
-    )
-
-    migrated = migrate_identities(modulith_identities, identities, apply=True)
+@pytest.mark.dynamodb_items("modulith_identities", "ana_linked.json")
+@pytest.mark.dynamodb_items("identities", "sub_ana_with_another_identity.json")
+def test_subject_that_got_another_identity_before_the_migration_is_a_conflict_and_keeps_it(
+    modulith_identities_table: Table, identities_table: Table
+) -> None:
+    migrated = migrate_identities(modulith_identities_table, identities_table, apply=True)
 
     assert [identity.outcome for identity in migrated] == [Outcome.CONFLICT]
-    assert identities.get_item(Key=_ANA_KEY)["Item"]["identityId"] == _LEO
+    assert identities_table.get_item(Key=_ANA_KEY)["Item"]["identityId"] == _LEO
 
 
-def test_migrated_identity_signs_in_with_the_auth_module(modulith_identities: Table, identities: Table) -> None:
-    modulith_identities.put_item(Item=_create_modulith_item("sub-ana", _ANA, person_id=_ANA_PERSON))
-    migrate_identities(modulith_identities, identities, apply=True)
-    identity_client = DynamoDbIdentityClient(identities=identities, user_pool_id=_USER_POOL_ID)
+@pytest.mark.dynamodb_items("modulith_identities", "ana_linked.json")
+def test_migrated_identity_signs_in_with_the_auth_module(modulith_identities_table: Table, identities_table: Table) -> None:
+    migrate_identities(modulith_identities_table, identities_table, apply=True)
+    identity_client = DynamoDbIdentityClient(identities=identities_table, user_pool_id=_USER_POOL_ID)
 
     found = (
         identity_client.find_by_subject("sub-ana"),

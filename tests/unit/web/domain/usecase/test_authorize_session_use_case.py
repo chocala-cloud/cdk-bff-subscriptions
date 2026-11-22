@@ -9,13 +9,12 @@ from bff_subscriptions.web.domain.model.session import Session
 from bff_subscriptions.web.domain.model.token import TokenSet
 from bff_subscriptions.web.domain.port.inbound.authorize_session_port import AuthorizeSessionInputValue
 from bff_subscriptions.web.domain.usecase.authorize_session_use_case import AuthorizeSessionUseCase
+from tests.support.factory.session import NOW, create_session
 from tests.support.web.stubs import (
-    NOW,
     AuthorizationServerClientStub,
     EncryptionClientStub,
     IdentityClientStub,
     SessionRepositoryStub,
-    create_session,
 )
 
 pytestmark = pytest.mark.unit

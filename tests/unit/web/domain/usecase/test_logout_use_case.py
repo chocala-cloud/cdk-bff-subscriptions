@@ -2,7 +2,8 @@ import pytest
 
 from bff_subscriptions.web.domain.port.inbound.logout_port import LogoutInputValue
 from bff_subscriptions.web.domain.usecase.logout_use_case import LogoutUseCase
-from tests.support.web.stubs import SESSION, AuthorizationServerClientStub, SessionRepositoryStub
+from tests.support.factory.session import SESSION
+from tests.support.web.stubs import AuthorizationServerClientStub, SessionRepositoryStub
 
 pytestmark = pytest.mark.unit
 

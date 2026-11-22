@@ -1,0 +1,12 @@
+{
+  "statusCode": 404,
+  "body": {
+    "statusCode": 404,
+    "message": "Not found"
+  },
+  "isBase64Encoded": false,
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "cookies": []
+}

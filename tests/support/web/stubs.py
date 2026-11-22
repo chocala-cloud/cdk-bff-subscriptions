@@ -1,9 +1,6 @@
 import json
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime, timedelta
-from typing import cast
-
-from aws_lambda_powertools.utilities.typing import LambdaContext
+from datetime import datetime
 
 from bff_subscriptions.web.domain.model.errors import IdentityNotFoundError, InternalServerError, LoginRejectedError, SessionNotFoundError
 from bff_subscriptions.web.domain.model.identity import Identity, IdTokenClaims
@@ -23,31 +20,7 @@ from bff_subscriptions.web.domain.port.outbound.encryption_client import Encrypt
 from bff_subscriptions.web.domain.port.outbound.identity_client import IdentityClient
 from bff_subscriptions.web.domain.port.outbound.login_state_encryption_client import LoginStateEncryptionClient
 from bff_subscriptions.web.domain.port.outbound.session_repository import SessionRepository
-
-NOW = datetime(2026, 10, 28, 9, 0, tzinfo=UTC)
-
-
-def create_session(
-    *,
-    session_id: str | None = "session-1",
-    identity_id: str = "identity-ana",
-    person_id: str | None = "person-ana",
-    encrypted_refresh_token: str = "encrypted",  # noqa: S107  # a placeholder ciphertext, not a secret
-) -> Session:
-    return Session(
-        session_id=session_id,
-        identity_id=identity_id,
-        person_id=person_id,
-        encrypted_refresh_token=encrypted_refresh_token,
-        revalidated_at=NOW,
-        last_seen_at=NOW,
-        expires_at=NOW + timedelta(days=30),
-        created_at=NOW,
-        updated_at=NOW,
-    )
-
-
-SESSION = create_session()
+from tests.support.factory.session import SESSION
 
 
 class LoginStateEncryptionClientStub(LoginStateEncryptionClient):
@@ -241,15 +214,3 @@ class LogoutPortStub(LogoutPort):
     def handle(self, logout_input_value: LogoutInputValue) -> str:
         self.received.append(logout_input_value)
         return "https://auth.test/logout?client_id=client-1"
-
-
-@dataclass(frozen=True)
-class _LambdaContextStub:
-    function_name: str = "bff-subscriptions-authentication-login-function-development"
-    memory_limit_in_mb: int = 512
-    invoked_function_arn: str = "arn:aws:lambda:eu-west-1:111111111111:function:bff-subscriptions-authentication-login-function-development"
-    aws_request_id: str = "00000000-0000-0000-0000-000000000000"
-
-
-def create_lambda_context() -> LambdaContext:
-    return cast(LambdaContext, _LambdaContextStub())

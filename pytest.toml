@@ -3,11 +3,13 @@ testpaths = ["tests"]
 pythonpath = ["."]
 addopts = ["--strict-markers", "--strict-config", "--import-mode=importlib", "-ra"]
 markers = [
-  "unit: domain, use cases, config; no I/O",
-  "integration: one adapter against its real technology (container or HTTP fake)",
-  "functional: real config -> real adapters -> handler",
+  "unit: use cases, services, models, config; no I/O, no handlers",
+  "integration: one adapter at its boundary: a handler with a stubbed use case, or an outbound adapter against a container",
+  "functional: end-to-end business cases with real config and adapters",
   "packaging: the built artifact",
   "infra: assertions on synthesised CDK templates",
+  "dynamodb_items(table, *files): JSON items loaded into a DynamoDB Local table before the test",
+  "wiremock_stubs(*files): WireMock mappings loaded before the test",
 ]
 xfail_strict = true
 filterwarnings = ["error"]

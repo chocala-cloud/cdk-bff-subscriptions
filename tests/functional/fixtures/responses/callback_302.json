@@ -1,0 +1,13 @@
+{
+  "statusCode": 302,
+  "body": null,
+  "isBase64Encoded": false,
+  "headers": {
+    "Location": "/invite/abc",
+    "Cache-Control": "private, no-store"
+  },
+  "cookies": [
+    "__Host-avl-session=<token>; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax",
+    "__Host-avl-login=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
+  ]
+}

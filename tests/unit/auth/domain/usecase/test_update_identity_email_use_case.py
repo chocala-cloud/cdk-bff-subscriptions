@@ -5,7 +5,8 @@ import pytest
 from bff_subscriptions.auth.domain.model.errors import InternalServerError
 from bff_subscriptions.auth.domain.port.inbound.update_identity_email_port import UpdateIdentityEmailInputValue
 from bff_subscriptions.auth.domain.usecase.update_identity_email_use_case import UpdateIdentityEmailUseCase
-from tests.support.auth.stubs import ANA, LEO, IdentityClientStub
+from tests.support.auth.stubs import IdentityClientStub
+from tests.support.factory.identity import ANA, LEO
 
 pytestmark = pytest.mark.unit
 

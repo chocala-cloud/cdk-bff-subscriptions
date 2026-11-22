@@ -3,9 +3,7 @@ from dataclasses import dataclass, field
 from bff_subscriptions.auth.domain.model.errors import InternalServerError
 from bff_subscriptions.auth.domain.model.identity import Identity
 from bff_subscriptions.auth.domain.port.outbound.identity_client import IdentityClient
-
-ANA = Identity(identity_id="identity-ana", subject="sub-ana", person_id="person-ana", email="ana@example.com", email_verified=True)
-LEO = Identity(identity_id="identity-leo", subject="sub-leo", person_id=None, email=None, email_verified=None)
+from tests.support.factory.identity import ANA, LEO
 
 
 @dataclass

@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "url": "/oauth2/token",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Basic Y2xpZW50LTE6c2VjcmV0LTE="
+      }
+    },
+    "bodyPatterns": [
+      {
+        "equalTo": "client_id=client-1&grant_type=authorization_code&code=code-1&redirect_uri=https%3A%2F%2Flocalhost%3A3001%2Fapi%2Fauth%2Fcallback&code_verifier=verifier-1"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "jsonBody": {
+      "id_token": "id",
+      "refresh_token": "refresh",
+      "access_token": "access"
+    }
+  }
+}

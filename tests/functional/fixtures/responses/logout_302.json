@@ -1,0 +1,12 @@
+{
+  "statusCode": 302,
+  "body": null,
+  "isBase64Encoded": false,
+  "headers": {
+    "Location": "https://auth.test/logout?client_id=client-1&logout_uri=https%3A%2F%2Flanding.test",
+    "Cache-Control": "private, no-store"
+  },
+  "cookies": [
+    "__Host-avl-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
+  ]
+}

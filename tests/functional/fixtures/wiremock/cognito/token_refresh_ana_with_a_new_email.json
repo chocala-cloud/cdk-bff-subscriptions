@@ -1,0 +1,28 @@
+{
+  "request": {
+    "method": "POST",
+    "url": "/oauth2/token",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Basic Y2xpZW50LTE6c2VjcmV0LTE="
+      }
+    },
+    "bodyPatterns": [
+      {
+        "contains": "grant_type=refresh_token"
+      },
+      {
+        "contains": "refresh_token=refresh-1"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "jsonBody": {
+      "id_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6ImtleS0xIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwOi8vbG9jYWxob3N0OjQ3ODE1L2V1LXdlc3QtMV90ZXN0IiwiYXVkIjoiY2xpZW50LTEiLCJzdWIiOiJzdWItYW5hIiwiY29nbml0bzp1c2VybmFtZSI6ImFuYSIsInRva2VuX3VzZSI6ImlkIiwiZW1haWwiOiJhbmFAbmV3LmV4YW1wbGUiLCJlbWFpbF92ZXJpZmllZCI6dHJ1ZSwiaWF0IjoxNzkzMTc4MDAwLCJleHAiOjQxMDI0NDQ4MDB9.soDcildg-SYZtA4CO02QfSN5ag_zRjDjtsYCEu6nWDw_pYDEboj5bQrCX-tCQtIR8jw8DBbtugq6WMdmzJVC4SYEkcmuifUwT0782PKM9qOKZpIoBxsvwbpIlpPMnqquXwrMwe4L9pA-f7mG-dMSjNUcZxwAw2pd7tjtOUIQeh6bE0FPJA2ApSQVdk05eDWgy14JIXIopXsuW1MuF6P5s6CgOwtQ8EfrSB6LblvuuPoLaalODTOHdzfe0pejNSSsTOem8-8l919xxSZmYCFqTeZuhvWqryJQ6IO9PDPuY1iz7k9cjQc1VuHQbd5Nj0dMPsrRXQ0aq4jTI8_4BChPaQ",
+      "access_token": "access",
+      "token_type": "Bearer",
+      "expires_in": 3600
+    }
+  }
+}
