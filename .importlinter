@@ -86,10 +86,12 @@ source_modules =
     tests.unit
 forbidden_modules =
     bff_subscriptions.*.lambdas
+    bff_subscriptions.*.adapter.inbound
+    aws_lambda_powertools
+    tests.support.fixtures
+    tests.support.containers
     testcontainers
     docker
-    respx
-    pytest_httpserver
 
 [importlinter:contract:test-layers]
 name = Test layers are independent

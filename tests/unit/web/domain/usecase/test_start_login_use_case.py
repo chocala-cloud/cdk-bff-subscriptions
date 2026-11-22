@@ -8,7 +8,8 @@ from bff_subscriptions.web.domain.model.login_screen import LoginScreen
 from bff_subscriptions.web.domain.model.login_state import LoginState
 from bff_subscriptions.web.domain.port.inbound.start_login_port import StartLoginInputValue
 from bff_subscriptions.web.domain.usecase.start_login_use_case import StartLoginUseCase
-from tests.support.web.stubs import NOW, AuthorizationServerClientStub, LoginStateEncryptionClientStub
+from tests.support.factory.session import NOW
+from tests.support.web.stubs import AuthorizationServerClientStub, LoginStateEncryptionClientStub
 
 pytestmark = pytest.mark.unit
 

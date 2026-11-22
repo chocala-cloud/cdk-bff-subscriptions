@@ -7,8 +7,8 @@ from bff_subscriptions.web.domain.model.identity import Identity
 from bff_subscriptions.web.domain.model.login_state import LoginState
 from bff_subscriptions.web.domain.port.inbound.complete_login_port import CompleteLoginInputValue
 from bff_subscriptions.web.domain.usecase.complete_login_use_case import CompleteLoginUseCase
+from tests.support.factory.session import NOW
 from tests.support.web.stubs import (
-    NOW,
     AuthorizationServerClientStub,
     EncryptionClientStub,
     IdentityClientStub,

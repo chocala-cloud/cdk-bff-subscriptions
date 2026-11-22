@@ -1,5 +1,5 @@
 from functools import lru_cache
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from aws_lambda_powertools import Logger
 from aws_lambda_powertools.logging import correlation_paths
@@ -8,6 +8,9 @@ from aws_lambda_powertools.utilities.typing import LambdaContext
 from bff_subscriptions.web.adapter.inbound.authorizer.session_authorizer_controller import handle
 from bff_subscriptions.web.domain.port.inbound.authorize_session_port import AuthorizeSessionPort
 
+if TYPE_CHECKING:
+    from aws_lambda_powertools.utilities.parameters import SecretsProvider
+
 logger = Logger()
 
 # API Gateway waits 10 seconds for an authorizer: a slow Cognito must not use them up
@@ -15,7 +18,14 @@ _COGNITO_TIMEOUT_SECONDS = 2.0
 
 
 @lru_cache(maxsize=1)
-def _build_port() -> AuthorizeSessionPort:
+def _get_secrets() -> SecretsProvider:
+    from aws_lambda_powertools.utilities.parameters import SecretsProvider
+
+    return SecretsProvider()
+
+
+@lru_cache(maxsize=1)
+def _build_authorize_session_port() -> AuthorizeSessionPort:
     from functools import partial
 
     import boto3
@@ -28,7 +38,7 @@ def _build_port() -> AuthorizeSessionPort:
     from bff_subscriptions.web.adapter.outbound.internal.internal_identity_client import InternalIdentityClient
     from bff_subscriptions.web.adapter.outbound.kms.kms_encryption_client import KmsEncryptionClient
     from bff_subscriptions.web.adapter.outbound.secretsmanager.client_secret import get_client_secret
-    from bff_subscriptions.web.config.app_config import read_env
+    from bff_subscriptions.web.config.app_config import read_env, read_optional_env
     from bff_subscriptions.web.domain.usecase.authorize_session_use_case import AuthorizeSessionUseCase
 
     dynamodb = boto3.resource("dynamodb")
@@ -41,9 +51,10 @@ def _build_port() -> AuthorizeSessionPort:
             domain=read_env("COGNITO_DOMAIN"),
             client_id=read_env("COGNITO_CLIENT_ID"),
             http=httpx.Client(timeout=_COGNITO_TIMEOUT_SECONDS),
-            read_client_secret=partial(get_client_secret, read_env("COGNITO_CLIENT_SECRET_ARN")),
+            read_client_secret=partial(get_client_secret, _get_secrets(), read_env("COGNITO_CLIENT_SECRET_ARN")),
             jwks_client=jwt.PyJWKClient(f"{issuer}/.well-known/jwks.json", timeout=_COGNITO_TIMEOUT_SECONDS),
             issuer=issuer,
+            endpoint_url=read_optional_env("COGNITO_ENDPOINT_URL"),
         ),
         identity_client=InternalIdentityClient(identity_internal_client=build_identity_internal_client()),
     )
@@ -51,4 +62,4 @@ def _build_port() -> AuthorizeSessionPort:
 
 @logger.inject_lambda_context(correlation_id_path=correlation_paths.API_GATEWAY_HTTP)
 def handler(event: dict[str, Any], context: LambdaContext) -> dict[str, Any]:
-    return handle(event, _build_port())
+    return handle(event, _build_authorize_session_port())

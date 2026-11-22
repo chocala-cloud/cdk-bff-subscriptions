@@ -5,7 +5,8 @@ import pytest
 from bff_subscriptions.web.domain.model.errors import SessionNotFoundError
 from bff_subscriptions.web.domain.port.inbound.get_session_port import GetSessionInputValue
 from bff_subscriptions.web.domain.usecase.get_session_use_case import GetSessionUseCase
-from tests.support.web.stubs import NOW, SESSION, SessionRepositoryStub
+from tests.support.factory.session import NOW, SESSION
+from tests.support.web.stubs import SessionRepositoryStub
 
 pytestmark = pytest.mark.unit
 

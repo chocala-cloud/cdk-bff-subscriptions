@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "POST",
+    "url": "/oauth2/token",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Basic Y2xpZW50LTE6c2VjcmV0LTE="
+      }
+    },
+    "bodyPatterns": [
+      {
+        "contains": "grant_type=authorization_code"
+      },
+      {
+        "contains": "code=code-1"
+      },
+      {
+        "matches": ".*code_verifier=[A-Za-z0-9_-]{43,128}.*"
+      },
+      {
+        "contains": "redirect_uri=https%3A%2F%2Flocalhost%3A3001%2Fapi%2Fauth%2Fcallback"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "jsonBody": {
+      "id_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6ImtleS0xIiwidHlwIjoiSldUIn0.eyJpc3MiOiJodHRwOi8vbG9jYWxob3N0OjQ3ODE1L2V1LXdlc3QtMV90ZXN0IiwiYXVkIjoiY2xpZW50LTEiLCJzdWIiOiJzdWItYW5hIiwiY29nbml0bzp1c2VybmFtZSI6ImFuYSIsInRva2VuX3VzZSI6ImlkIiwiZW1haWwiOiJhbmFAZXhhbXBsZS5jb20iLCJlbWFpbF92ZXJpZmllZCI6dHJ1ZSwiaWF0IjoxNzkzMTc4MDAwLCJleHAiOjQxMDI0NDQ4MDB9.dwqGhq587G0O9f8BizcjFsMxDi1wKw1lYhHeXHeXakJsCvsIQaS7O48UeUbMGmlNGU5Xpf638AA7ZCJPAdLXl_5OaV0EA_lKV2ca4cGR0BNqSM9zUnPAohAPZDT7Kt6mdTwhX23isS286DOmQ09o6geyzTNFzjHS1ZrbRvAR5y2uQCY18ZoUlIhzudu9zd-U4n7Z4uHcGLo-RWsA2hBQ2c30Q0wWf9DSMP_LViJtVJSMCeGVCL8n2tMUNSiyuJiVSGSpWcMHZHp2MqrMdt-baFrEJ4Z2XNq_U5C7_E223QLccGdhs6M3CAv0mfqTqFYee4qzsiVvAGigXxYPXQtWGg",
+      "refresh_token": "refresh-1",
+      "access_token": "access",
+      "token_type": "Bearer",
+      "expires_in": 3600
+    }
+  }
+}

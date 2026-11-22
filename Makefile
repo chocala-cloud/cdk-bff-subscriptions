@@ -56,10 +56,10 @@ diff-prod:
 deploy-prod:
 	$(CDK) deploy 'BffSubscriptions*-production' --profile $(PROD_PROFILE)
 
-deploy-github-stack-dev:
+deploy-github-stack-dev: package
 	$(CDK) deploy 'GithubAccessBffSubscriptions-development' --profile $(DEV_PROFILE)
 
-deploy-github-stack-prod:
+deploy-github-stack-prod: package
 	$(CDK) deploy 'GithubAccessBffSubscriptions-production' --profile $(PROD_PROFILE)
 
 # A dry run unless APPLY=1: copies the identities of cdk-modulith-core into the identities table

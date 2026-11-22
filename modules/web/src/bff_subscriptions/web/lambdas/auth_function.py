@@ -22,6 +22,7 @@ from bff_subscriptions.web.domain.port.inbound.refresh_session_port import Refre
 from bff_subscriptions.web.domain.port.inbound.start_login_port import StartLoginPort
 
 if TYPE_CHECKING:
+    from aws_lambda_powertools.utilities.parameters import SecretsProvider
     from mypy_boto3_dynamodb.service_resource import DynamoDBServiceResource
 
 logger = Logger()
@@ -68,6 +69,13 @@ def _get_dynamodb() -> DynamoDBServiceResource:
 
 
 @lru_cache(maxsize=1)
+def _get_secrets() -> SecretsProvider:
+    from aws_lambda_powertools.utilities.parameters import SecretsProvider
+
+    return SecretsProvider()
+
+
+@lru_cache(maxsize=1)
 def _build_start_login_port() -> StartLoginPort:
     from functools import partial
 
@@ -79,7 +87,7 @@ def _build_start_login_port() -> StartLoginPort:
 
     return StartLoginUseCase(
         login_state_encryption_client=AesGcmLoginStateEncryptionClient(
-            read_secret=partial(get_login_state_secret, read_env("LOGIN_STATE_SECRET_ARN"))
+            read_secret=partial(get_login_state_secret, _get_secrets(), read_env("LOGIN_STATE_SECRET_ARN"))
         ),
         authorization_server_client=CognitoAuthorizationServerClient(domain=read_env("COGNITO_DOMAIN"), client_id=read_env("COGNITO_CLIENT_ID")),
         redirect_uri=read_env("COGNITO_REDIRECT_URI"),
@@ -103,25 +111,27 @@ def _build_complete_login_port() -> CompleteLoginPort:
     from bff_subscriptions.web.adapter.outbound.kms.kms_encryption_client import KmsEncryptionClient
     from bff_subscriptions.web.adapter.outbound.secretsmanager.client_secret import get_client_secret
     from bff_subscriptions.web.adapter.outbound.secretsmanager.login_state_secret import get_login_state_secret
-    from bff_subscriptions.web.config.app_config import read_env
+    from bff_subscriptions.web.config.app_config import read_env, read_optional_env
     from bff_subscriptions.web.domain.usecase.complete_login_use_case import CompleteLoginUseCase
 
     dynamodb = _get_dynamodb()
+    secrets = _get_secrets()
     client_id = read_env("COGNITO_CLIENT_ID")
     issuer = read_env("COGNITO_ISSUER_URL")
 
     return CompleteLoginUseCase(
         login_state_encryption_client=AesGcmLoginStateEncryptionClient(
-            read_secret=partial(get_login_state_secret, read_env("LOGIN_STATE_SECRET_ARN"))
+            read_secret=partial(get_login_state_secret, secrets, read_env("LOGIN_STATE_SECRET_ARN"))
         ),
         encryption_client=KmsEncryptionClient(kms=boto3.client("kms"), key_arn=read_env("SESSION_KEY_ARN")),
         authorization_server_client=CognitoAuthorizationServerClient(
             domain=read_env("COGNITO_DOMAIN"),
             client_id=client_id,
             http=httpx.Client(timeout=_COGNITO_TIMEOUT_SECONDS),
-            read_client_secret=partial(get_client_secret, read_env("COGNITO_CLIENT_SECRET_ARN")),
+            read_client_secret=partial(get_client_secret, secrets, read_env("COGNITO_CLIENT_SECRET_ARN")),
             jwks_client=jwt.PyJWKClient(f"{issuer}/.well-known/jwks.json"),
             issuer=issuer,
+            endpoint_url=read_optional_env("COGNITO_ENDPOINT_URL"),
         ),
         identity_client=InternalIdentityClient(identity_internal_client=build_identity_internal_client()),
         session_repository=DynamoDbSessionRepository(table=dynamodb.Table(read_env("SESSIONS_TABLE_NAME"))),
@@ -152,7 +162,7 @@ def _build_refresh_session_port() -> RefreshSessionPort:
     from bff_subscriptions.web.adapter.outbound.internal.internal_identity_client import InternalIdentityClient
     from bff_subscriptions.web.adapter.outbound.kms.kms_encryption_client import KmsEncryptionClient
     from bff_subscriptions.web.adapter.outbound.secretsmanager.client_secret import get_client_secret
-    from bff_subscriptions.web.config.app_config import read_env
+    from bff_subscriptions.web.config.app_config import read_env, read_optional_env
     from bff_subscriptions.web.domain.usecase.refresh_session_use_case import RefreshSessionUseCase
 
     dynamodb = _get_dynamodb()
@@ -165,9 +175,10 @@ def _build_refresh_session_port() -> RefreshSessionPort:
             domain=read_env("COGNITO_DOMAIN"),
             client_id=read_env("COGNITO_CLIENT_ID"),
             http=httpx.Client(timeout=_COGNITO_TIMEOUT_SECONDS),
-            read_client_secret=partial(get_client_secret, read_env("COGNITO_CLIENT_SECRET_ARN")),
+            read_client_secret=partial(get_client_secret, _get_secrets(), read_env("COGNITO_CLIENT_SECRET_ARN")),
             jwks_client=jwt.PyJWKClient(f"{issuer}/.well-known/jwks.json", timeout=_COGNITO_TIMEOUT_SECONDS),
             issuer=issuer,
+            endpoint_url=read_optional_env("COGNITO_ENDPOINT_URL"),
         ),
         identity_client=InternalIdentityClient(identity_internal_client=build_identity_internal_client()),
     )

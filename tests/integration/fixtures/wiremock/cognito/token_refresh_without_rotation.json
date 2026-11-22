@@ -1,0 +1,23 @@
+{
+  "request": {
+    "method": "POST",
+    "url": "/oauth2/token",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Basic Y2xpZW50LTE6c2VjcmV0LTE="
+      }
+    },
+    "bodyPatterns": [
+      {
+        "equalTo": "client_id=client-1&grant_type=refresh_token&refresh_token=refresh-1"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "jsonBody": {
+      "id_token": "new-id",
+      "access_token": "access"
+    }
+  }
+}

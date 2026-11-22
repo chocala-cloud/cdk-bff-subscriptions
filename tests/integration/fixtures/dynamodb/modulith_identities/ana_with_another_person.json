@@ -1,0 +1,12 @@
+[
+  {
+    "providerSubject": "cognito#eu-west-1_test#sub-ana",
+    "identityId": "01JD8X3Q5M7G2V9K4T6R8W0Y1Z",
+    "userId": "sub-ana",
+    "username": "ana",
+    "status": "active",
+    "createdAt": "2026-11-01T09:00:00.000Z",
+    "updatedAt": "2026-11-02T09:00:00.000Z",
+    "personId": "01KAB2C3D4BJSWVF2XN63Z44G7"
+  }
+]

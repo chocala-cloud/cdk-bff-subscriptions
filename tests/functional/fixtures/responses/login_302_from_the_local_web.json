@@ -1,0 +1,12 @@
+{
+  "statusCode": 302,
+  "body": null,
+  "isBase64Encoded": false,
+  "headers": {
+    "Location": "https://auth.test/oauth2/authorize?response_type=code&client_id=client-1&redirect_uri=https%3A%2F%2Flocalhost%3A3001%2Fapi%2Fauth%2Fcallback&scope=openid+email&state=<token>&code_challenge=<token>&code_challenge_method=S256",
+    "Cache-Control": "private, no-store"
+  },
+  "cookies": [
+    "__Host-avl-login=<token>; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax"
+  ]
+}

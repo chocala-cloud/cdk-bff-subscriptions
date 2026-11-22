@@ -21,6 +21,7 @@ class CognitoAuthorizationServerClient(AuthorizationServerClient):
     read_client_secret: Callable[[], str] | None = None
     jwks_client: jwt.PyJWKClient | None = None
     issuer: str | None = None
+    endpoint_url: str | None = None
 
     def build_authorization_url(self, state: str, code_challenge: str, screen: LoginScreen, redirect_uri: str) -> str:
         path = "signup" if screen is LoginScreen.SIGN_UP else "oauth2/authorize"
@@ -76,8 +77,9 @@ class CognitoAuthorizationServerClient(AuthorizationServerClient):
     def _request_tokens(self, form: dict[str, str]) -> dict[str, Any]:
         if self.http is None or self.read_client_secret is None:
             raise InternalServerError("authorization server client was built without the token endpoint")
+        base_url = self.endpoint_url or f"https://{self.domain}"
         response = self.http.post(
-            f"https://{self.domain}/oauth2/token",
+            f"{base_url}/oauth2/token",
             data={"client_id": self.client_id, **form},
             auth=(self.client_id, self.read_client_secret()),
         )

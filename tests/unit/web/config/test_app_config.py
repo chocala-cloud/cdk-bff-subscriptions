@@ -1,6 +1,6 @@
 import pytest
 
-from bff_subscriptions.web.config.app_config import MissingConfigError, read_env, read_env_list
+from bff_subscriptions.web.config.app_config import MissingConfigError, read_env, read_env_list, read_optional_env
 
 pytestmark = pytest.mark.unit
 
@@ -12,6 +12,14 @@ def test_read_env_returns_the_variable() -> None:
 def test_missing_variable_names_itself() -> None:
     with pytest.raises(MissingConfigError, match=r"^environment variable SESSIONS_TABLE_NAME is not set$"):
         read_env("SESSIONS_TABLE_NAME", env={})
+
+
+def test_read_optional_env_returns_the_variable() -> None:
+    assert read_optional_env("COGNITO_ENDPOINT_URL", env={"COGNITO_ENDPOINT_URL": "http://localhost:8080"}) == "http://localhost:8080"
+
+
+def test_missing_optional_variable_is_none() -> None:
+    assert read_optional_env("COGNITO_ENDPOINT_URL", env={}) is None
 
 
 @pytest.mark.parametrize(

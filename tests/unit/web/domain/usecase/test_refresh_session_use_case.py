@@ -7,13 +7,12 @@ from bff_subscriptions.web.domain.model.identity import Identity
 from bff_subscriptions.web.domain.model.token import TokenSet
 from bff_subscriptions.web.domain.port.inbound.refresh_session_port import RefreshSessionInputValue
 from bff_subscriptions.web.domain.usecase.refresh_session_use_case import RefreshSessionUseCase
+from tests.support.factory.session import NOW, create_session
 from tests.support.web.stubs import (
-    NOW,
     AuthorizationServerClientStub,
     EncryptionClientStub,
     IdentityClientStub,
     SessionRepositoryStub,
-    create_session,
 )
 
 pytestmark = pytest.mark.unit
