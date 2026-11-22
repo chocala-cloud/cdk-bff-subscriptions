@@ -53,7 +53,8 @@ import-linter keeps the layers independent of each other, and `tests.unit` free 
 - **WireMock listens on a fixed host port**, so the ID tokens and the JWKS in `fixtures/wiremock/cognito/` can
   carry its issuer URL. `uv run python -m tests.support.cognito` signs them, with a key it generates and
   discards, and expiring far in the future; re-running it re-signs every token and the JWKS together. No private
-  key is kept.
+  key is kept. WireMock also listens on HTTPS (`WireMock.https_host`, a self-signed certificate) so a test reaches
+  `https://{domain}/oauth2/token`, the path production takes without `COGNITO_ENDPOINT_URL`.
 - **`tests/conftest.py` runs their lifecycle.** It is the only place with `scope="session"` fixtures:
   imported into two conftest files, each layer would start its own container. A container starts the first
   time a test of the run needs it and stops when the run ends; a test that uses none (unit, inbound) starts

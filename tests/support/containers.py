@@ -31,6 +31,7 @@ WIREMOCK_HOST_PORT = 47815
 WIREMOCK_ENDPOINT = f"http://localhost:{WIREMOCK_HOST_PORT}"
 _DYNAMODB_LOCAL_PORT = 8000
 _WIREMOCK_PORT = 8080
+_WIREMOCK_HTTPS_PORT = 8443
 _MOTO_SERVER_PORT = 5000
 _TABLE_NAMES: tuple[TableName, ...] = ("sessions", "identities", "modulith_identities")
 _DATA_STACK_TABLES: dict[TableName, str] = {"sessions": "SessionsTable", "identities": "IdentitiesTable"}
@@ -88,12 +89,20 @@ class DynamoDbLocal:
 class WireMock:
     def __init__(self) -> None:
         self._container = (
-            DockerContainer(WIREMOCK_IMAGE).with_bind_ports(_WIREMOCK_PORT, WIREMOCK_HOST_PORT).waiting_for(LogMessageWaitStrategy("port:"))
+            DockerContainer(WIREMOCK_IMAGE)
+            .with_command(f"--https-port {_WIREMOCK_HTTPS_PORT}")
+            .with_bind_ports(_WIREMOCK_PORT, WIREMOCK_HOST_PORT)
+            .with_exposed_ports(_WIREMOCK_HTTPS_PORT)
+            .waiting_for(LogMessageWaitStrategy("https-port:"))
         )
 
     @property
     def endpoint(self) -> str:
         return WIREMOCK_ENDPOINT
+
+    @property
+    def https_host(self) -> str:
+        return f"localhost:{self._container.get_exposed_port(_WIREMOCK_HTTPS_PORT)}"
 
     def start(self) -> None:
         _require_free_port(WIREMOCK_HOST_PORT)

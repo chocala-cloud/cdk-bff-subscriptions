@@ -79,6 +79,19 @@ def test_code_exchange_authenticates_the_client_and_sends_the_verifier_and_the_r
     assert tokens == TokenSet(id_token="id", refresh_token="refresh")
 
 
+@pytest.mark.wiremock_stubs("cognito/token_code_exchange.json")
+def test_without_an_endpoint_url_the_code_exchange_goes_to_the_token_endpoint_on_the_domain(wiremock: WireMock) -> None:
+    # The production path: in AWS no COGNITO_ENDPOINT_URL is set
+    with httpx.Client(verify=False) as http:  # noqa: S501 - WireMock's HTTPS listener has a self-signed certificate
+        client = CognitoAuthorizationServerClient(
+            domain=wiremock.https_host, client_id=CLIENT_ID, http=http, read_client_secret=lambda: CLIENT_SECRET
+        )
+
+        tokens = client.exchange_code("code-1", "verifier-1", "https://localhost:3001/api/auth/callback")
+
+    assert tokens == TokenSet(id_token="id", refresh_token="refresh")
+
+
 @pytest.mark.wiremock_stubs("cognito/token_refresh_without_rotation.json")
 def test_refresh_keeps_the_refresh_token_when_cognito_does_not_rotate_it(client: CognitoAuthorizationServerClient) -> None:
     tokens = client.refresh("refresh-1")
