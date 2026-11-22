@@ -12,7 +12,7 @@ These rules apply to every session in this repo.
   `make diff-prod` are read-only and allowed.
 - **Tests wait for approval.** Stop once the production change passes `make typecheck` and
   `make synth` and its `cdk diff` is shown; write tests only after the owner approves that diff
-  (`generate-infra-tests`).
+  (`testing-strategy.md`).
 - **Everything written into GitHub is in English**: PR titles and descriptions, comments, issues,
   commit messages, even when the conversation is in Spanish.
 - **Stop before anything destructive or outward-facing** that the owner did not ask for: a deploy, a

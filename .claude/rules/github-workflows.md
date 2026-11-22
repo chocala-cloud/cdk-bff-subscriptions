@@ -21,7 +21,12 @@ paths:
 - No caches on a job that assumes a role (setup-uv `enable-cache: false`, setup-node
   `package-manager-cache: false`): zizmor reports cache poisoning on tag-triggered deploys.
 - `set -o pipefail` before piping a command into `tee`, so a failed `cdk diff` fails the step.
-- `make package` runs before any synth, diff or deploy: `Code.from_asset(dist/web/package)` needs it.
+- `make package` runs before any synth, diff or deploy (`cdk-synth.md`). The jobs run on `ubuntu-24.04-arm`:
+  the artifact and the Lambda image are arm64, so the packaging tests run them without emulation. A job that
+  runs the packaging tests sets `PACKAGING_REQUIRE: "1"`.
+- A job that assumes a role never starts a container: the tests (DynamoDB Local, WireMock, moto server, the
+  Lambda image, Ryuk with the Docker socket) run in a `test` job without `id-token`, which the deploy job
+  `needs`.
 - Workflows select only `BffSubscriptions*-<env-slug>`; the access stack stays outside that selector.
 - actionlint and zizmor run through pre-commit (locally and in CI): fix their findings, never ignore
   one without a one-line reason.

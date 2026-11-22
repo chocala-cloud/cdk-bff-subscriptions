@@ -1,117 +1,147 @@
 ---
 paths:
   - "tests/**"
-  - "pyproject.toml"
-  - "docs/**/*.md"
 ---
 
 # Testing conventions
 
-This file holds the **invariants**: what must be true of any test in this repo. The **procedure**
-(when to write them, templates, run protocol, mutation testing) lives in the
-[`generate-infra-tests`](../skills/generate-infra-tests/SKILL.md) skill. Don't restate one in the
-other.
+The invariants every test in this repo keeps. Tests for a production change are written after the owner
+approves its `cdk diff` (`workflow.md`).
 
-The system under test is the synthesised template, plus the validation in `infra/config/`. There is
-one layer: `tests/infra/`, mirroring `infra/`.
+## Layers
+
+| Layer       | Directory / marker                  | What it tests                                                                                                                                                                                       | Doubles                                                                                    |
+| ----------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| unit        | `tests/unit` / `unit`               | use cases, services (`domain/service/`), models, config, pure helpers (`common/util/`, URL and cookie builders); **never a handler or an internal adapter, never Docker**                           | hand-written `Protocol` stubs from `tests/support/<module>/stubs.py`                       |
+| integration | `tests/integration` / `integration` | **one** adapter at its boundary: an inbound handler fed the AWS event with its use case stubbed, an internal adapter with the callee's ports stubbed, or an outbound adapter against its technology | inbound and internal: stubs, no container; outbound: DynamoDB Local, WireMock, moto server |
+| functional  | `tests/functional` / `functional`   | end-to-end **business cases**, across modules when the case crosses them: the real environment → real adapters → handlers                                                                           | the same containers; nothing of the app is stubbed                                         |
+| packaging   | `tests/packaging` / `packaging`     | `dist/web/package`: every module under the namespace package, no build dependencies, no AWS SDK, unchecked-hash bytecode, arm64, sizes, the Lambda runtime (RIE)                                    | Docker; `PACKAGING_REQUIRE=1` turns a skip into a failure                                  |
+| infra       | `tests/infra` / `infra`             | the synthesised templates and the validation in `infra/config/`                                                                                                                                     | none: synth is pure                                                                        |
+| mutation    | `make mutation`                     | that the infra tests notice changes; mutmut 3 cannot map `modules/<m>/src`, so the modules are not mutated                                                                                          | mutmut (`--max-children 1` for CDK code)                                                   |
+
+import-linter keeps the layers independent of each other, and `tests.unit` free of I/O libraries, of
+`bff_subscriptions.*.lambdas`, of `bff_subscriptions.*.adapter.inbound` and of Powertools.
 
 ## Naming and structure
 
-- Test module: `tests/infra/<path>/test_<module>.py`, mirroring the module under test. Each declares
-  `pytestmark = pytest.mark.infra`.
-- Test name: `test_<subject>_<behaviour>` in plain English (`test_zone_is_imported_not_created`).
-  Never `test_should_*`, never a number.
-- The synthesised `Template` is a function-scoped fixture (the default, no `scope=`). A variant
-  config gets its own fixture. Never `scope="module"`: mutmut maps mutants to the tests that build
-  the stack, so a test reusing a module fixture is never run against a mutant.
-- One behaviour per test, in arrange / act / assert order, the phases separated by a blank line.
-  `# arrange`, `# act`, `# assert` comments are welcome when they help to read the test; a two-line
-  test needs none.
+- A unit or integration test module mirrors its module: `tests/<layer>/<module>/<path>/test_<file>.py` for
+  `modules/<module>/src/bff_subscriptions/<module>/<path>/<file>.py` (an inbound integration test mirrors
+  its controller, even though it calls the Lambda's `handler`); `tests/infra/<path>/test_<file>.py` for
+  `infra/`. Each declares `pytestmark = pytest.mark.<layer>`.
+- A functional test module is named after its business case: `tests/functional/test_<case>.py`. Each case is
+  one multi-step test: generated values (cookies, the state, the session) flow from one step to the next.
+- Tests of `tests/support/` live in the layer that can run them: `tests/unit/support/` (pure helpers) and
+  `tests/integration/support/` (the container lifecycle).
+- Test name: `test_<subject>_<behaviour>` in plain English. Never `test_should_*`, never a number, never a
+  layer suffix: the marker says the layer.
+- One behaviour per test, arrange / act / assert separated by a blank line.
 - Tests are independent of order: pytest-randomly shuffles them on every run.
-- `@pytest.mark.parametrize` gets `ids=` when the values do not explain the case on their own.
+- `@pytest.mark.parametrize` gets `ids=` when the values do not explain the case.
 
-## Factories and apps
+## Containers and test data
 
-- Build config objects with the factory functions of `tests/support/factory/config.py`
-  (`create_delegation`, `create_zone`, `create_waf`, `create_config`): one per config type, keyword-only overrides,
-  defaults from `TEST_*` constants. Never call `Delegation(...)`, `ZoneConfig(...)` or
-  `WafConfig(...)` or `EnvironmentConfig(...)` in a test; a rejection test passes the bad value to the factory.
-- A variation of an object already built is `dataclasses.replace(obj, field=value)`. A field the tests
-  vary repeatedly becomes a factory parameter instead.
-- A new config type gets its factory in the same change. A new config field gets a factory parameter
-  only when a test varies it.
-- Inputs come from the `TEST_*` constants. **Expected outputs are written literally** (an SSM path, a
-  `DomainName`), so the test pins the contract instead of recomputing it.
-- Only `test_environments.py` and `test_app.py` use the real `environments`.
-- Build apps with `tests.support.cdk_app.create_app()` (feature flags from `cdk.json`). Never a bare
-  `App()` in stack tests: the tested template would differ from the deployed one. (`app.py`'s
-  `build_app()` uses a bare `App()` on purpose: the CLI injects `cdk.json`'s context when it runs it.)
+- **One file configures every container:** `tests/support/containers.py` (images with a pinned tag, ports,
+  readiness, emulator credentials, the tables created from the synthesised data stack, how data is loaded and
+  reset). Nothing else starts a container.
 
-## What to assert
+  | Container      | Stands in for                                      |
+  | -------------- | -------------------------------------------------- |
+  | DynamoDB Local | the `sessions` and `identities` tables             |
+  | WireMock       | Cognito's token endpoint and JWKS, Secrets Manager |
+  | moto server    | KMS: encrypt and decrypt round-trip                |
 
-- Every infra change ships with an assertion in `tests/infra/`.
-- Each stack module has a `test_logical_ids_never_change` asserting the exact set of logical IDs: a
-  renamed construct ID replaces the resource. A deliberate new resource adds its ID there.
-- Every property that only exists in the cloud is asserted on the template: IAM actions and resource
-  ARNs (no `*`), `DeletionPolicy`/`UpdateReplacePolicy` and deletion protection on stateful
-  resources, WAF scope, rules and default action.
-- A published contract (the set of SSM parameter names) is asserted by exact equality, not
-  membership, so an extra or a missing parameter fails.
-- The count of each resource type the stack owns is pinned with `resource_count_is`.
+- **WireMock listens on a fixed host port**, so the ID tokens and the JWKS in `fixtures/wiremock/cognito/` can
+  carry its issuer URL. They are signed once with a test key and expire far in the future; the key and the
+  command that re-signs them live in `tests/support/`.
+- **`tests/conftest.py` runs their lifecycle.** It is the only place with `scope="session"` fixtures:
+  imported into two conftest files, each layer would start its own container. A container starts the first
+  time a test of the run needs it and stops when the run ends; a test that uses none (unit, inbound) starts
+  none.
+- **A test declares its data with markers**, files relative to `tests/<layer>/fixtures/`:
+  `@pytest.mark.dynamodb_items("<table>", "<file>.json", ...)` (`fixtures/dynamodb/<table>/`) and
+  `@pytest.mark.wiremock_stubs("<file>.json", ...)` (`fixtures/wiremock/`, WireMock's own mapping format).
+  Markers on the module (`pytestmark`) and on the test add up.
+- **Every test that uses a container runs the same phases, in order:**
+
+  | Phase              | What happens                                                                  | Who                     |
+  | ------------------ | ----------------------------------------------------------------------------- | ----------------------- |
+  | 1. Reset           | every table emptied (the tables stay); WireMock's mappings and requests reset | `tests/conftest.py`     |
+  | 2. Load            | the files of `dynamodb_items` / `wiremock_stubs`                              | `tests/conftest.py`     |
+  | 3. Test setup      | environment variables, a stubbed `_build_<use_case>_port`                     | the test's own fixtures |
+  | 4. Run             | arrange / act / assert                                                        | the test                |
+  | When the test ends | nothing: the data stays until the next reset, to inspect a failure            | —                       |
+
+  Only phase 1 deletes and only phase 2 loads fixtures. A fixture that touches a container depends on
+  `dynamodb` or `wiremock`, never on the session fixtures, so pytest cannot run it before phases 1–2.
+
+- DynamoDB items are plain JSON as the app stores them (numbers read as `Decimal`), not DynamoDB's typed JSON.
+
+## Inputs and expected values
+
+- **Never build an incoming event in Python**: load `tests/<layer>/fixtures/events/*.json`. A test may only
+  replace `body` with a body from a cases file (`<route>_*_bodies.json`) or fill in a value generated
+  earlier in the same test (a cookie, the state). `tests/integration/test_event_fixtures.py` validates every
+  event fixture against its model (`http_api_v2`, `api_gateway_authorizer_v2`).
+- **Outputs are compared against JSON** in `tests/<layer>/fixtures/responses/`; an HTTP response is compared
+  with its `body` parsed (`to_json_response`). Integration compares by equality. Functional uses
+  `assert_matches`, where the placeholders of `tests/support/expected.py` stand for what the app generates
+  (`<ulid>`, `<timestamp>` and the opaque values of a login and a session), and nothing else.
+- What an outbound adapter returns, and what a stubbed use case received, is asserted in Python with the domain
+  objects of `tests/support/factory/`.
+- Config objects come from the factories in `tests/support/factory/` (`create_config`), keyword-only, with
+  `TEST_*` defaults. A rejection test passes the bad value to the factory.
+- Expected outputs are written **literally** (an SSM path, an IAM statement, a response body, a cookie), so the
+  test pins the contract instead of recomputing it.
+- Clocks and ID generators are injected: tests pass fixed values.
+
+## Doubles
+
+- Unit tests use hand-written stubs that subclass the port and record what they received.
+  `unittest.mock` only to assert that something was **not** called.
+- An inbound integration test calls the Lambda's `handler` with the builder of its use case's port replaced by
+  `monkeypatch.setattr(<lambda module>, "_build_<use_case>_port", lambda: stub)`.
+- **Never mock a boto3 or an HTTP client** to assert what it sends: DynamoDB rejects what a mock accepts.
+  Stateless calls go to the real client against WireMock; stateful ones to DynamoDB Local or moto server.
+  No respx, pytest-httpserver or moto's in-process `mock_aws`.
+- **The test tables come from the synthesised templates** (`tests/support/containers.py`): one source of truth
+  for keys, indexes and TTL.
+- `monkeypatch.setenv` only in `tests/functional`, where `os.environ` is the seam; a fixture clears each
+  Lambda's cached builders (`_build_<use_case>_port`, the shared DynamoDB resource) around every test.
+
+## Infra tests
+
+- Build apps with `tests.support.cdk_app.create_app()` (feature flags from `cdk.json`), never a bare `App()`.
+- The synthesised `Template` is a function-scoped fixture; never `scope="module"` (mutmut maps mutants to the
+  tests that build the stack).
+- Each stack module has `test_logical_ids_never_change` with the exact set of logical IDs.
+- A published contract (the SSM parameters a stack writes) is asserted by exact equality; the parameters it
+  reads, by the exact set of their defaults.
+- Every cloud-only property is asserted: IAM actions and resources (no `*` except X-Ray's), `DeletionPolicy`/
+  `UpdateReplacePolicy`, deletion protection, point-in-time recovery, TTL, key rotation, the app client's
+  callback and logout URLs, the authorizer's identity sources and cache, route throttles.
+- `resource_count_is` pins the count of each resource type a stack owns.
+- Every `handler=` string resolves with `importlib` + `getattr`.
 
 ## Assertions
 
-- Plain `assert`, which pytest rewrites to show every value on failure. No `unittest` assertion
-  methods, no assertion libraries.
-- No `unittest.mock`, `monkeypatch` or patched AWS clients: synth is pure, so there is nothing to
-  double. A test that seems to need one is testing the wrong thing.
-- Structured matchers only (`has_resource_properties`, `find_resources`, `resource_count_is`,
-  `Match.object_like`). No substring checks on `to_json()`.
-- `has_resource_properties` passes when **any one** resource matches. Never wrap it in `Match.not_`;
-  for "none has P" use `resource_count_is(type, 0)` or enumerate `find_resources`. For "every X has P",
-  enumerate `find_resources` too.
-- Every negative or enumerating assertion carries a guard proving its subject was found
-  (`assert policies, "no policy on the role"`). Without it, a renamed construct makes the test pass
-  vacuously.
-- `pytest.raises` always has `match=` on the message.
-- `xfail` only with `strict=True` and a `reason`. Never `skip` a test to make a build pass.
+- Plain `assert`; structured template matchers (`has_resource_properties`, `find_resources`,
+  `resource_count_is`, `Match.object_like`); no substring checks on `to_json()`.
+- Never wrap `has_resource_properties` in `Match.not_`. Every negative or enumerating assertion carries a
+  guard proving its subject was found (`assert policies, "no policy on the role"`).
+- `pytest.raises` always has `match=`.
+- `xfail` only with `strict=True` and a `reason`. Never `skip` to make a build pass (packaging skips only when
+  Docker or the artifact is missing, and fails under `PACKAGING_REQUIRE=1`).
 
-## Anti-patterns a reviewer checks
+## Not covered locally
 
-- A config type constructed in a test instead of through its factory.
-- A test that depends on another test having run first.
-- A bare `App()` in a stack test.
-- `Match.not_` around `has_resource_properties`, or a negative assertion without a guard.
-- A test that cannot fail (`assert True`, an assertion over an empty collection, a `parametrize` over
-  a list that can be empty).
-- **Incomplete coverage of the change:** every resource or property the change adds has an assertion,
-  and every validation it adds has a rejection test. A survivor in mutation testing on a changed line
-  is the proof (`design/boy-scout.md`).
+Verified after `make deploy-dev`, never claimed by a local test: IAM enforcement; Cognito's managed login
+pages and its real token endpoint; the authorizer's cache and the route throttles on API Gateway; the routes
+other repos register on the web API.
 
-## Not covered by synth tests
+## Red tests, coverage and mutation
 
-Never claim these are tested by `tests/infra/`. They are verified after `make deploy-dev`:
-
-| Behaviour                                   | Why synth cannot answer               |
-| ------------------------------------------- | ------------------------------------- |
-| IAM enforcement                             | no local emulator enforces IAM        |
-| Certificate DNS validation completes        | ACM validates against live DNS        |
-| NS delegation resolves                      | needs public DNS                      |
-| WAF blocks or allows a request              | evaluated at the edge                 |
-| Cognito custom domain and hosted UI respond | depends on certificate and CloudFront |
-
-## A red test means the expectation is suspect first
-
-Re-derive the expected value from the synthesised template (`cdk.out/` or `template.to_json()` in a
-debugger) before concluding the stack is wrong. **Never relax an assertion, widen a matcher or
-`skip` to make a red test green.**
-
-## A production change repairs the tests it breaks
-
-Adjusting tests broken by a signature or construct change is collateral: fix the call, don't invent
-new scenarios in the same pass. A deleted resource deletes its assertions; a moved one moves them.
-
-## Coverage
-
-Coverage on `infra/` stays at or above `fail_under` in `pyproject.toml`. It is a ratchet: raise it
-when the real figure rises, never lower it to make a build pass.
+- A red test means the expectation is suspect first: re-derive it from the real output. Never relax an
+  assertion, widen a matcher or skip to turn it green.
+- A production change repairs the tests it breaks; a deleted resource deletes its assertions.
+- Coverage stays at or above `fail_under` (a ratchet: raise it, never lower it).
+- Surviving mutants on changed lines are killed with a test or justified in the PR.

@@ -28,13 +28,13 @@ it.
 
 ```python
 # ❌ extracted at the second use: the reader opens a helper to learn one parameter
-_publish(self, "ZoneIdParameter", "dns/zone-id", environment_config.zone.zone_id)
+_publish(self, "ApiIdParameter", "web-api/api-id", http_api.api_id)
 
 # ✅ declared where it applies, the path visible at the call site
-ssm.StringParameter(
+StringParameter(
     self,
-    "ZoneIdParameter",
-    parameter_name=f"/avila-labs/{environment_config.env_slug}/cdk-platform-infra/dns/zone-id",
-    string_value=environment_config.zone.zone_id,
+    "ApiIdParameter",
+    parameter_name=f"/avila-labs/{environment_config.env_slug}/cdk-bff-subscriptions/web-api/api-id",
+    string_value=http_api.api_id,
 )
 ```
