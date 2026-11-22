@@ -51,8 +51,9 @@ import-linter keeps the layers independent of each other, and `tests.unit` free 
   | moto server    | KMS: encrypt and decrypt round-trip                |
 
 - **WireMock listens on a fixed host port**, so the ID tokens and the JWKS in `fixtures/wiremock/cognito/` can
-  carry its issuer URL. They are signed once with a test key and expire far in the future; the key and the
-  command that re-signs them live in `tests/support/`.
+  carry its issuer URL. `uv run python -m tests.support.cognito` signs them, with a key it generates and
+  discards, and expiring far in the future; re-running it re-signs every token and the JWKS together. No private
+  key is kept.
 - **`tests/conftest.py` runs their lifecycle.** It is the only place with `scope="session"` fixtures:
   imported into two conftest files, each layer would start its own container. A container starts the first
   time a test of the run needs it and stops when the run ends; a test that uses none (unit, inbound) starts
@@ -66,26 +67,30 @@ import-linter keeps the layers independent of each other, and `tests.unit` free 
   | Phase              | What happens                                                                  | Who                     |
   | ------------------ | ----------------------------------------------------------------------------- | ----------------------- |
   | 1. Reset           | every table emptied (the tables stay); WireMock's mappings and requests reset | `tests/conftest.py`     |
-  | 2. Load            | the files of `dynamodb_items` / `wiremock_stubs`                              | `tests/conftest.py`     |
+  |                    | moto server reset (its keys are gone)                                         |                         |
+  | 2. Load            | the files of `dynamodb_items` / `wiremock_stubs`; a session key in moto       | `tests/conftest.py`     |
   | 3. Test setup      | environment variables, a stubbed `_build_<use_case>_port`                     | the test's own fixtures |
   | 4. Run             | arrange / act / assert                                                        | the test                |
   | When the test ends | nothing: the data stays until the next reset, to inspect a failure            | —                       |
 
   Only phase 1 deletes and only phase 2 loads fixtures. A fixture that touches a container depends on
-  `dynamodb` or `wiremock`, never on the session fixtures, so pytest cannot run it before phases 1–2.
+  `dynamodb`, `wiremock` or `kms`, never on the session fixtures, so pytest cannot run it before phases 1–2.
 
 - DynamoDB items are plain JSON as the app stores them (numbers read as `Decimal`), not DynamoDB's typed JSON.
+- What WireMock received is asserted with `WireMock.count_requests` (a fresh session never calls Cognito).
 
 ## Inputs and expected values
 
 - **Never build an incoming event in Python**: load `tests/<layer>/fixtures/events/*.json`. A test may only
   replace `body` with a body from a cases file (`<route>_*_bodies.json`) or fill in a value generated
-  earlier in the same test (a cookie, the state). `tests/integration/test_event_fixtures.py` validates every
-  event fixture against its model (`http_api_v2`, `api_gateway_authorizer_v2`).
+  earlier in the same test (a cookie, the state, an identity ID). A test of a request helper
+  (`common/util/adapter/http/`) may set the one header or cookie it parses. `tests/integration/test_event_fixtures.py`
+  validates every event fixture against its model (`http_api_v2`, `api_gateway_authorizer_v2`).
 - **Outputs are compared against JSON** in `tests/<layer>/fixtures/responses/`; an HTTP response is compared
   with its `body` parsed (`to_json_response`). Integration compares by equality. Functional uses
   `assert_matches`, where the placeholders of `tests/support/expected.py` stand for what the app generates
-  (`<ulid>`, `<timestamp>` and the opaque values of a login and a session), and nothing else.
+  (`<ulid>`, `<timestamp>`, `<token>` for a state, a challenge or a cookie value, `<seconds>` for a `Max-Age`
+  that follows the clock), and nothing else. A placeholder may stand inside a string (a cookie, a URL).
 - What an outbound adapter returns, and what a stubbed use case received, is asserted in Python with the domain
   objects of `tests/support/factory/`.
 - Config objects come from the factories in `tests/support/factory/` (`create_config`), keyword-only, with
@@ -104,9 +109,14 @@ import-linter keeps the layers independent of each other, and `tests.unit` free 
   Stateless calls go to the real client against WireMock; stateful ones to DynamoDB Local or moto server.
   No respx, pytest-httpserver or moto's in-process `mock_aws`.
 - **The test tables come from the synthesised templates** (`tests/support/containers.py`): one source of truth
-  for keys, indexes and TTL.
-- `monkeypatch.setenv` only in `tests/functional`, where `os.environ` is the seam; a fixture clears each
-  Lambda's cached builders (`_build_<use_case>_port`, the shared DynamoDB resource) around every test.
+  for keys and indexes. The exception is `modulith_identities`, cdk-modulith-core's table that
+  `scripts/migrate_identities.py` reads: this repo cannot synthesise it.
+- `monkeypatch.setenv` only in `tests/functional`, where `os.environ` is the seam: `AWS_ENDPOINT_URL_<SERVICE>`
+  points boto3 at the containers and `COGNITO_ENDPOINT_URL` the Cognito client at WireMock. A fixture clears each
+  Lambda's cached builders (`_build_<use_case>_port`, the shared DynamoDB resource and secrets provider) and
+  closes the HTTP clients they opened, around every test.
+- Functional runs on the real clock: a case makes time pass by moving the stored session's timestamps back, as a
+  named step (`_let_two_hours_pass`).
 
 ## Infra tests
 
