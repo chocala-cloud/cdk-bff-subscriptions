@@ -7,6 +7,7 @@ from aws_lambda_powertools.utilities.typing import LambdaContext
 
 from bff_subscriptions.web.adapter.inbound.authorizer.session_authorizer_controller import handle
 from bff_subscriptions.web.domain.port.inbound.authorize_session_port import AuthorizeSessionPort
+from bff_subscriptions.web.domain.port.inbound.verify_origin_port import VerifyOriginPort
 
 if TYPE_CHECKING:
     from aws_lambda_powertools.utilities.parameters import SecretsProvider
@@ -60,6 +61,23 @@ def _build_authorize_session_port() -> AuthorizeSessionPort:
     )
 
 
+@lru_cache(maxsize=1)
+def _build_verify_origin_port() -> VerifyOriginPort:
+    import boto3
+
+    from bff_subscriptions.web.adapter.outbound.secretsmanager.secrets_manager_origin_secret_client import SecretsManagerOriginSecretClient
+    from bff_subscriptions.web.config.app_config import read_env
+    from bff_subscriptions.web.domain.model.origin_verify import OriginVerifyMode
+    from bff_subscriptions.web.domain.usecase.verify_origin_use_case import VerifyOriginUseCase
+
+    return VerifyOriginUseCase(
+        origin_secret_client=SecretsManagerOriginSecretClient(
+            secretsmanager=boto3.client("secretsmanager"), secret_name=read_env("ORIGIN_VERIFY_SECRET_NAME")
+        ),
+        mode=OriginVerifyMode(read_env("ORIGIN_VERIFY_MODE")),
+    )
+
+
 @logger.inject_lambda_context(correlation_id_path=correlation_paths.API_GATEWAY_HTTP)
 def handler(event: dict[str, Any], context: LambdaContext) -> dict[str, Any]:
-    return handle(event, _build_authorize_session_port())
+    return handle(event, _build_verify_origin_port(), _build_authorize_session_port())

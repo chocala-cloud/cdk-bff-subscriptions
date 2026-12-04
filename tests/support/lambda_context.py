@@ -5,6 +5,7 @@ from aws_lambda_powertools.utilities.typing import LambdaContext
 
 AUTHENTICATION_FUNCTION = "bff-subscriptions-authentication-function-development"
 AUTHORIZATION_SESSION_FUNCTION = "bff-subscriptions-authorization-session-function-development"
+AUTHORIZATION_ORIGIN_FUNCTION = "bff-subscriptions-authorization-origin-function-development"
 
 
 @dataclass(frozen=True)

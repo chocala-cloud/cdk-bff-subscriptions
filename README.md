@@ -7,13 +7,13 @@ context, and the routes that map its HTTP paths to Lambda functions.
 
 ## Stacks
 
-| Stack                                     | What it owns                                                                                                                                             |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BffSubscriptionsData-<env-slug>`         | `sessions` and `identities` tables, session KMS key, login-state secret, the web Cognito client and its secret                                           |
-| `BffSubscriptions-<env-slug>`             | HTTP API (without a stage) and the parameters that publish it                                                                                            |
-| `BffSubscriptionsAuth-<env-slug>`         | the `lambda-auth` functions, the `/auth/*` routes and their throttling, `GET /v1/identities/me`, the session authorizer and its parameter, X-Ray, alarms |
-| `BffSubscriptionsStage-<env-slug>`        | the `$default` stage: default and per-route throttling, access logs. Deployed after every stack with routes                                              |
-| `GithubAccessBffSubscriptions-<env-slug>` | the GitHub Actions deploy and diff roles, deployed locally only                                                                                          |
+| Stack                                     | What it owns                                                                                                                                                                        |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BffSubscriptionsData-<env-slug>`         | `sessions` and `identities` tables, session KMS key, login-state secret, the web Cognito client and its secret                                                                      |
+| `BffSubscriptions-<env-slug>`             | HTTP API (without a stage) and the parameters that publish it                                                                                                                       |
+| `BffSubscriptionsAuth-<env-slug>`         | the `lambda-auth` functions, the `/auth/*` routes and their throttling, `GET /v1/identities/me`, the `session` authorizer and its parameter, the `origin` authorizer, X-Ray, alarms |
+| `BffSubscriptionsStage-<env-slug>`        | the `$default` stage: default and per-route throttling, access logs. Deployed after every stack with routes                                                                         |
+| `GithubAccessBffSubscriptions-<env-slug>` | the GitHub Actions deploy and diff roles, deployed locally only                                                                                                                     |
 
 ## Modules
 
@@ -31,12 +31,15 @@ from an outbound adapter of its own (`adapter/outbound/internal/`). The callee b
 
 ## Routes
 
-| Stack                  | Routes                                                                                                  | Authorizer | Target                               |
-| ---------------------- | ------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------ |
-| `BffSubscriptionsAuth` | `GET /auth/login`, `GET /auth/callback`, `GET /auth/session`, `POST /auth/refresh`, `POST /auth/logout` | none       | this repo's `lambda-auth` functions  |
-| `BffSubscriptionsAuth` | `GET /v1/identities/me`                                                                                 | `session`  | `lambda-auth`, from the identity row |
+| Stack                  | Routes                                                                                                  | Authorizer                                                         | Target                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------ |
+| `BffSubscriptionsAuth` | `GET /auth/login`, `GET /auth/callback`, `GET /auth/session`, `POST /auth/refresh`, `POST /auth/logout` | none; `origin` when the platform's origin-verify mode is `enforce` | this repo's `lambda-auth` functions  |
+| `BffSubscriptionsAuth` | `GET /v1/identities/me`                                                                                 | `session`                                                          | `lambda-auth`, from the identity row |
 
 The `session` authorizer passes `{identityId, personId?}` in `requestContext.authorizer.lambda`.
+Both authorizers first compare the `x-amzn-waf-origin-verify` header with the platform's origin-verify secret:
+`off` skips it, `insert` logs a missing or wrong header and lets it through, `enforce` answers 403. Under
+`enforce` the header is also an identity source of `session`, so a request without it gets a 401 from API Gateway.
 
 ## Registering a route from another repository
 
@@ -61,7 +64,9 @@ A new prefix is added to this table before its first route is deployed.
 `infra/web_api_route.py` defines `WebApiRoute`, an `HttpRoute` that refuses to synthesise
 without an authorizer unless its route key is in `ANONYMOUS_ROUTE_KEYS`. Each repository keeps its own
 copy of the file, with its own anonymous list (empty unless the repository serves public routes), and a
-template test asserting the `AuthorizationType` of every `AWS::ApiGatewayV2::Route` it creates.
+template test asserting the `AuthorizationType` of every `AWS::ApiGatewayV2::Route` it creates. In this
+repository the `/auth/*` routes get an `Fn::If` on the `OriginVerifyEnforced` condition: `CUSTOM` with the
+`origin` authorizer under `enforce`, `NONE` otherwise.
 
 ```python
 env_slug = environment_config.env_slug
@@ -98,15 +103,17 @@ Throttling stays here: the default and per-route limits are settings of the `$de
 | `/avila-labs/<env-slug>/cdk-bff-subscriptions/web-api/session-authorizer-id` | The ID of the `session` API Gateway authorizer           | `cdk-modulith-core` (its routes)                |
 
 Secrets Manager: `avila-labs/<env-slug>/cdk-bff-subscriptions/cognito/client-secret` and
-`avila-labs/<env-slug>/cdk-bff-subscriptions/login-state-secret`, read only by this repo's own Lambdas.
+`avila-labs/<env-slug>/cdk-bff-subscriptions/login-state-secret`, read only by this repo's own Lambdas. Both
+authorizers read the replica of the platform's `avila-labs/<env-slug>/cdk-platform-infra/waf/origin-verify`.
 
 ### Read at deploy time
 
-| Parameter                                                                            | Producer             |
-| ------------------------------------------------------------------------------------ | -------------------- |
-| `/avila-labs/<env-slug>/cdk-platform-infra/cognito/{user-pool-id,domain,issuer-url}` | `cdk-platform-infra` |
-| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-subscriptions-<env-slug>/url`  | `web-subscriptions`  |
-| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-landing-<env-slug>/url`        | `web-subscriptions`  |
+| Parameter                                                                                      | Producer             |
+| ---------------------------------------------------------------------------------------------- | -------------------- |
+| `/avila-labs/<env-slug>/cdk-platform-infra/cognito/{user-pool-id,domain,issuer-url}`           | `cdk-platform-infra` |
+| `/avila-labs/<env-slug>/cdk-platform-infra/waf/{origin-verify-mode,origin-verify-secret-name}` | `cdk-platform-infra` |
+| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-subscriptions-<env-slug>/url`            | `web-subscriptions`  |
+| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-landing-<env-slug>/url`                  | `web-subscriptions`  |
 
 ## Commands
 

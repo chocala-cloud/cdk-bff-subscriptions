@@ -33,6 +33,8 @@ _ENVIRONMENT = {
     "COGNITO_CLIENT_ID": "client-1",
     "COGNITO_CLIENT_SECRET_ARN": "arn:aws:secretsmanager:eu-west-1:111111111111:secret:client-secret",
     "IDENTITIES_TABLE_ARN": "arn:aws:dynamodb:eu-west-1:111111111111:table/identities",
+    "ORIGIN_VERIFY_MODE": "off",
+    "ORIGIN_VERIFY_SECRET_NAME": "avila-labs/development/cdk-platform-infra/waf/origin-verify",
 }
 
 
@@ -197,3 +199,10 @@ def test_session_authorizer_answers_inside_the_lambda_runtime(lambda_runtime: st
     event = load_event("packaging", "api_gateway_authorizer_v2_session_without_session_cookie")
 
     assert _invoke(lambda_runtime, event) == {"errorMessage": "Unauthorized"}
+
+
+@pytest.mark.parametrize("lambda_runtime", ["bff_subscriptions.web.lambdas.origin_authorizer_function.handler"], indirect=True)
+def test_origin_authorizer_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None:
+    event = load_event("packaging", "api_gateway_authorizer_v2_origin")
+
+    assert _invoke(lambda_runtime, event) == {"isAuthorized": True}

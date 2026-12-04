@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "POST",
+    "url": "/",
+    "headers": {
+      "X-Amz-Target": {
+        "equalTo": "secretsmanager.GetSecretValue"
+      }
+    },
+    "bodyPatterns": [
+      {
+        "equalToJson": {
+          "SecretId": "avila-labs/development/cdk-platform-infra/waf/origin-verify"
+        }
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/x-amz-json-1.1"
+    },
+    "jsonBody": {
+      "ARN": "arn:aws:secretsmanager:eu-west-1:111111111111:secret:avila-labs/development/cdk-platform-infra/waf/origin-verify-Mn78Op",
+      "Name": "avila-labs/development/cdk-platform-infra/waf/origin-verify",
+      "VersionId": "00000000-0000-0000-0000-000000000002",
+      "VersionStages": ["AWSCURRENT"],
+      "CreatedDate": 1793178000,
+      "SecretString": "origin-secret-current"
+    }
+  }
+}

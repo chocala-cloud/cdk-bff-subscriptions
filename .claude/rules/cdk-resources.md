@@ -12,7 +12,7 @@ paths:
   | ----------------------------------------- | ------------------------------------------------------------------------------------------------------- |
   | `BffSubscriptionsData-<env-slug>`         | the stateful resources: `sessions` and `identities` tables, session key, login-state secret, web client |
   | `BffSubscriptions-<env-slug>`             | the web HTTP API (without a stage) and the parameters that publish it                                   |
-  | `BffSubscriptionsAuth-<env-slug>`         | the auth function, the session authorizer, the `/auth/*` routes and `GET /v1/identities/me`, alarms     |
+  | `BffSubscriptionsAuth-<env-slug>`         | the auth function, session and origin authorizers, `/auth/*` routes, `GET /v1/identities/me`, alarms    |
   | `BffSubscriptionsStage-<env-slug>`        | the `$default` stage, its throttling and access logs; deployed after every stack with routes            |
   | `BffSubscriptionsCloudWatch-<env-slug>`   | the Lambda dashboard                                                                                    |
   | `GithubAccessBffSubscriptions-<env-slug>` | the GitHub Actions OIDC roles                                                                           |

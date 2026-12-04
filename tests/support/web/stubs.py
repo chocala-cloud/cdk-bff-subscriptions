@@ -2,10 +2,17 @@ import json
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 
-from bff_subscriptions.web.domain.model.errors import IdentityNotFoundError, InternalServerError, LoginRejectedError, SessionNotFoundError
+from bff_subscriptions.web.domain.model.errors import (
+    IdentityNotFoundError,
+    InternalServerError,
+    LoginRejectedError,
+    OriginRejectedError,
+    SessionNotFoundError,
+)
 from bff_subscriptions.web.domain.model.identity import Identity, IdTokenClaims
 from bff_subscriptions.web.domain.model.login_screen import LoginScreen
 from bff_subscriptions.web.domain.model.login_state import LoginState
+from bff_subscriptions.web.domain.model.origin_verify import OriginCheck
 from bff_subscriptions.web.domain.model.session import Session
 from bff_subscriptions.web.domain.model.token import TokenSet
 from bff_subscriptions.web.domain.port.inbound.authorize_session_port import AuthorizeSessionInputValue, AuthorizeSessionPort
@@ -15,10 +22,12 @@ from bff_subscriptions.web.domain.port.inbound.get_session_port import GetSessio
 from bff_subscriptions.web.domain.port.inbound.logout_port import LogoutInputValue, LogoutPort
 from bff_subscriptions.web.domain.port.inbound.refresh_session_port import RefreshSessionInputValue, RefreshSessionOutputValue, RefreshSessionPort
 from bff_subscriptions.web.domain.port.inbound.start_login_port import StartLoginInputValue, StartLoginOutputValue, StartLoginPort
+from bff_subscriptions.web.domain.port.inbound.verify_origin_port import VerifyOriginInputValue, VerifyOriginPort
 from bff_subscriptions.web.domain.port.outbound.authorization_server_client import AuthorizationServerClient
 from bff_subscriptions.web.domain.port.outbound.encryption_client import EncryptionClient
 from bff_subscriptions.web.domain.port.outbound.identity_client import IdentityClient
 from bff_subscriptions.web.domain.port.outbound.login_state_encryption_client import LoginStateEncryptionClient
+from bff_subscriptions.web.domain.port.outbound.origin_secret_client import OriginSecretClient
 from bff_subscriptions.web.domain.port.outbound.session_repository import SessionRepository
 from tests.support.factory.session import SESSION
 
@@ -214,3 +223,26 @@ class LogoutPortStub(LogoutPort):
     def handle(self, logout_input_value: LogoutInputValue) -> str:
         self.received.append(logout_input_value)
         return "https://auth.test/logout?client_id=client-1"
+
+
+@dataclass
+class OriginSecretClientStub(OriginSecretClient):
+    secrets: tuple[str, ...] = ("origin-secret-current",)
+    reads: int = 0
+
+    def read_origin_secrets(self) -> tuple[str, ...]:
+        self.reads += 1
+        return self.secrets
+
+
+@dataclass
+class VerifyOriginPortStub(VerifyOriginPort):
+    check: OriginCheck = OriginCheck.VERIFIED
+    rejected: bool = False
+    received: list[VerifyOriginInputValue] = field(default_factory=list)
+
+    def handle(self, verify_origin_input_value: VerifyOriginInputValue) -> OriginCheck:
+        self.received.append(verify_origin_input_value)
+        if self.rejected:
+            raise OriginRejectedError(OriginCheck.MISMATCH)
+        return self.check

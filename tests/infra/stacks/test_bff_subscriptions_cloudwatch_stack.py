@@ -15,10 +15,12 @@ pytestmark = pytest.mark.infra
 _DASHBOARD = "LambdaDashboard37109804"
 _AUTHENTICATION_FUNCTION = "<BffSubscriptionsAuth-development:eu-west-1:PublishOutputRefAuthenticationFunction0FEDB908444717FB>"
 _AUTHORIZATION_FUNCTION = "<BffSubscriptionsAuth-development:eu-west-1:PublishOutputRefAuthorizationSessionFunction2E99C15EC91AF417>"
+_AUTHORIZATION_ORIGIN_FUNCTION = "<BffSubscriptionsAuth-development:eu-west-1:PublishOutputRefAuthorizationOriginFunction624013EDB71CCE5B>"
 _AUTHENTICATION_LOG_GROUP = "<BffSubscriptionsAuth-development:eu-west-1:PublishOutputRefAuthenticationLambdaLogGroup19222ECD69F3AF7F>"
 _AUTHORIZATION_LOG_GROUP = "<BffSubscriptionsAuth-development:eu-west-1:PublishOutputRefAuthorizationLambdaLogGroupA5EAC65C35FE6209>"
+_AUTHORIZATION_ORIGIN_LOG_GROUP = "<BffSubscriptionsAuth-development:eu-west-1:PublishOutputRefAuthorizationOriginLambdaLogGroupD9E1A7D459EC8C08>"
 _COLD_START_QUERY = (
-    f"SOURCE '{_AUTHENTICATION_LOG_GROUP}' | SOURCE '{_AUTHORIZATION_LOG_GROUP}'"
+    f"SOURCE '{_AUTHENTICATION_LOG_GROUP}' | SOURCE '{_AUTHORIZATION_LOG_GROUP}' | SOURCE '{_AUTHORIZATION_ORIGIN_LOG_GROUP}'"
     ' | filter type = "platform.report" and ispresent(record.metrics.initDurationMs)\n'
     r"| parse @logStream /\d{4}\/\d{2}\/\d{2}\/(?<func>[^\[]+)\[/"
     "\n| stats count(*) as coldStarts, avg(record.metrics.initDurationMs) as avgInit, "
@@ -129,7 +131,11 @@ def test_dashboard_tabulates_the_cold_starts_of_every_function_from_their_log_gr
 def test_dashboard_draws_errors_duration_invocations_and_concurrency_of_every_function(dev: Template) -> None:
     _, *function_widgets = _read_dashboard_body(dev)["widgets"]
 
-    assert function_widgets == [*_build_row(_AUTHENTICATION_FUNCTION, 6), *_build_row(_AUTHORIZATION_FUNCTION, 13)]
+    assert function_widgets == [
+        *_build_row(_AUTHENTICATION_FUNCTION, 6),
+        *_build_row(_AUTHORIZATION_FUNCTION, 13),
+        *_build_row(_AUTHORIZATION_ORIGIN_FUNCTION, 20),
+    ]
 
 
 def test_dashboard_is_tagged(dev: Template) -> None:

@@ -91,18 +91,19 @@ def test_deploy_selection_never_includes_the_access_stack(tmp_path: Path, env_sl
 
 
 @pytest.mark.parametrize("env_slug", ["development", "production"])
-def test_every_route_but_the_anonymous_auth_routes_requires_a_custom_authorizer(tmp_path: Path, env_slug: str) -> None:
+def test_every_route_requires_a_custom_authorizer_and_the_auth_routes_only_when_the_origin_is_enforced(tmp_path: Path, env_slug: str) -> None:
     app = build_app(code_path=tmp_path)
+    when_enforced = {"Fn::If": ["OriginVerifyEnforced", "CUSTOM", "NONE"]}
 
     authorizations = _get_route_authorizations(app, env_slug)
 
     assert authorizations == [
-        ("GET /auth/callback", "NONE"),
-        ("GET /auth/login", "NONE"),
-        ("GET /auth/session", "NONE"),
+        ("GET /auth/callback", when_enforced),
+        ("GET /auth/login", when_enforced),
+        ("GET /auth/session", when_enforced),
         ("GET /v1/identities/me", "CUSTOM"),
-        ("POST /auth/logout", "NONE"),
-        ("POST /auth/refresh", "NONE"),
+        ("POST /auth/logout", when_enforced),
+        ("POST /auth/refresh", when_enforced),
     ]
 
 
