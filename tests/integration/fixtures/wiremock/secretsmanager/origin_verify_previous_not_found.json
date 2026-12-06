@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "url": "/",
+    "headers": {
+      "X-Amz-Target": {
+        "equalTo": "secretsmanager.GetSecretValue"
+      }
+    },
+    "bodyPatterns": [
+      {
+        "equalToJson": {
+          "SecretId": "avila-labs/development/cdk-platform-infra/waf/origin-verify",
+          "VersionStage": "AWSPREVIOUS"
+        }
+      }
+    ]
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "Content-Type": "application/x-amz-json-1.1"
+    },
+    "jsonBody": {
+      "__type": "ResourceNotFoundException",
+      "Message": "Secrets Manager can't find the specified secret value for staging label: AWSPREVIOUS"
+    }
+  }
+}

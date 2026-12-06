@@ -12,3 +12,7 @@ class IdentityNotFoundError(Exception):
 
 class InternalServerError(Exception):
     pass
+
+
+class OriginRejectedError(Exception):
+    pass

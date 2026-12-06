@@ -35,20 +35,21 @@ The diagram shows what `main` deploys, read on 2026-12-06. Development and produ
 each in its own account.
 
 - **`BffSubscriptions`** holds the HTTP API and publishes its URL and ID.
-- **`BffSubscriptionsAuth`** holds the two functions, on Python 3.14, arm64 and with X-Ray: `auth`,
-  behind the five `/auth/*` routes and `GET /v1/identities/me`; and the session authorizer, which turns
-  the cookie into the user context and revalidates with Cognito once an hour. Three alarms (API 5xx,
-  function errors, throttles) publish to an SNS topic that has no subscriber yet.
+- **`BffSubscriptionsAuth`** holds the three functions, on Python 3.14, arm64 and with X-Ray: `auth`,
+  behind the five `/auth/*` routes and `GET /v1/identities/me`; the session authorizer, which turns
+  the cookie into the user context and revalidates with Cognito once an hour; and the origin authorizer,
+  which guards the `/auth/*` routes once the platform enforces the origin check (see [Security](#security)).
+  Three alarms (API 5xx, function errors, throttles) publish to an SNS topic that has no subscriber yet.
 - **`BffSubscriptionsData`** holds the stateful resources, all retained: the `sessions` table with a TTL,
   the `identities` table, the KMS key that encrypts refresh tokens, the client and login-state secrets,
   and the web's confidential Cognito app client.
 - **`BffSubscriptionsStage`** holds the `$default` stage, deployed after every stack with routes: access
   logs, 100 requests per second (burst 200) by default and 20 (burst 40) on each `/auth/*` route.
-- **`BffSubscriptionsCloudWatch`** draws a dashboard of both functions;
+- **`BffSubscriptionsCloudWatch`** draws a dashboard of the three functions;
   **`GithubAccessBffSubscriptions`** holds the roles GitHub Actions assumes through OIDC.
 
 The code is a uv workspace under [`modules/`](modules), in the `bff_subscriptions` namespace: `web` is the
-token handler (the `/auth/*` controllers, the cookie session, the Cognito flow, the authorizer) and
+token handler (the `/auth/*` controllers, the cookie session, the Cognito flow, both authorizers) and
 `auth` is the identity mapping. Each is hexagonal, and `web` reaches `auth` only through its internal
 client; [`.importlinter`](.importlinter) enforces both. The sign-in journey is told step by step in the
 context repository's
@@ -131,8 +132,9 @@ curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://app.chocala.clo
 
 The routes are defined in
 [`infra/stacks/bff_subscriptions_auth_stack.py`](infra/stacks/bff_subscriptions_auth_stack.py): the five
-`/auth/*` routes without an authorizer, and `GET /v1/identities/me` behind the session authorizer, which
-passes `{identityId, personId}` to the function in `requestContext.authorizer.lambda`.
+`/auth/*` routes without an authorizer (the origin authorizer once the platform enforces the origin
+check), and `GET /v1/identities/me` behind the session authorizer, which passes `{identityId, personId}`
+to the function in `requestContext.authorizer.lambda`.
 
 ### Registering a route from another repository
 
@@ -157,11 +159,13 @@ Two rules keep that safe:
 - **Every route has an authorizer.** [`infra/web_api_route.py`](infra/web_api_route.py) defines
   `WebApiRoute`, which refuses to synthesise without an authorizer unless the route key is on its
   anonymous list. Each repository keeps its own copy, with a template test on every route's
-  `AuthorizationType`.
+  `AuthorizationType`. Here the `/auth/*` routes take an `Fn::If` on the `OriginVerifyEnforced`
+  condition: `CUSTOM` with the origin authorizer under `enforce`, `NONE` otherwise.
 
 Throttling stays here, as settings of the stage: a route registered elsewhere gets the default limits
 unless a per-route limit for its key is added to this repository. The parameters this repository reads
-come from [`cdk-platform-infra`](https://github.com/chocala-cloud/cdk-platform-infra) (Cognito) and
+come from [`cdk-platform-infra`](https://github.com/chocala-cloud/cdk-platform-infra) (Cognito, and the
+WAF's origin-verify mode and secret name) and
 [`web-subscriptions`](https://github.com/chocala-cloud/web-subscriptions) (the apps' URLs, for the
 callback and logout URLs); `web-subscriptions` reads its `api-url` back for the proxy.
 
@@ -193,6 +197,12 @@ template assertion on its authorizer.
   session ID.
 - **Tokens stay on the server.** Refresh tokens are encrypted with the KMS key; the Cognito client secret
   and the login-state secret live in Secrets Manager and are read only by this repository's functions.
+- **Only through the proxy.** The platform's WAF, in front of the web app, adds an `x-amzn-waf-origin-verify`
+  header to what the proxy forwards. Both authorizers compare it with the current and previous values of
+  the platform's origin-verify secret, replicated to this account, and the platform's mode decides the
+  outcome: `off` skips the check, `insert` logs a missing or wrong header and lets the request through,
+  `enforce` answers 403. Under `enforce` the header is also an identity source, so a request without it gets
+  a 401 from API Gateway before any function runs.
 - **Abuse limits.** Each `/auth/*` route is throttled on its own, and the alarms watch errors and
   throttles.
 - **No long-lived credentials.** CI uses GitHub OIDC roles; people use AWS SSO.
@@ -208,9 +218,10 @@ conventions in the context repository's
 
 ## Status
 
-Deployed in both environments. The organization authorizer and the origin authorizer are agreed and not
-built yet; the SNS topic gets a subscriber with the alarms' owner. Work in progress is tracked in this
-repository's [issues](https://github.com/chocala-cloud/cdk-bff-subscriptions/issues).
+Deployed in both environments. The organization authorizer is agreed and not built yet; the origin check
+blocks nothing until the platform's mode is `enforce`; the SNS topic gets a subscriber with the alarms'
+owner. Work in progress is tracked in this repository's
+[issues](https://github.com/chocala-cloud/cdk-bff-subscriptions/issues).
 
 ## Licence
 

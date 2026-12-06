@@ -1,8 +1,9 @@
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from aws_cdk import Duration, RemovalPolicy, Stack, Tags
-from aws_cdk.aws_apigatewayv2 import HttpAuthorizer, HttpAuthorizerType, HttpMethod, HttpRouteKey, IHttpApi
+from aws_cdk import ArnFormat, Aws, CfnCondition, Duration, Fn, RemovalPolicy, Stack, Tags, Token
+from aws_cdk.aws_apigatewayv2 import CfnRoute, HttpAuthorizer, HttpAuthorizerType, HttpMethod, HttpRoute, HttpRouteKey, IHttpApi
 from aws_cdk.aws_apigatewayv2_integrations import HttpLambdaIntegration
 from aws_cdk.aws_cloudwatch import Alarm, MathExpression, TreatMissingData
 from aws_cdk.aws_cloudwatch_actions import SnsAction
@@ -20,6 +21,16 @@ from infra.stacks.bff_subscriptions_stage_stack import RouteThrottle
 from infra.web_api_route import WebApiRoute
 
 _APP_SUBDOMAIN = "app"
+_COOKIE_SOURCE = "$request.header.cookie"
+_ORIGIN_VERIFY_SOURCE = "$request.header.x-amzn-waf-origin-verify"
+
+
+@dataclass(frozen=True)
+class OriginVerify:
+    mode: str
+    secret_name: str
+    secret_arn: str
+    enforced: CfnCondition
 
 
 class BffSubscriptionsAuthStack(Stack):
@@ -43,13 +54,15 @@ class BffSubscriptionsAuthStack(Stack):
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
+        origin_verify = self._add_origin_verify(environment_config)
         self.authentication_function = self._add_authentication(
             environment_config, code_path, session_storage, web_client, identities_table=identities_table
         )
         self.session_authorizer = self._add_authorization(
-            http_api, environment_config, code_path, session_storage, web_client, identities_table=identities_table
+            http_api, environment_config, code_path, session_storage, web_client, origin_verify=origin_verify, identities_table=identities_table
         )
-        self._add_authentication_routes(http_api, self.authentication_function, self.session_authorizer)
+        origin_authorizer = self._add_origin_authorization(http_api, environment_config, code_path, origin_verify)
+        self._add_authentication_routes(http_api, self.authentication_function, self.session_authorizer, origin_authorizer, origin_verify.enforced)
         self.route_throttles = (
             RouteThrottle(route_key="GET /auth/login", rate_limit=20, burst_limit=40),
             RouteThrottle(route_key="GET /auth/callback", rate_limit=20, burst_limit=40),
@@ -63,6 +76,18 @@ class BffSubscriptionsAuthStack(Stack):
         Tags.of(self).add("Project", "cdk-bff-subscriptions")
         Tags.of(self).add("Environment", environment_config.env)
         Tags.of(self).add("ManagedBy", "cdk")
+
+    def _add_origin_verify(self, environment_config: EnvironmentConfig) -> OriginVerify:
+        env_slug = environment_config.env_slug
+        mode = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/waf/origin-verify-mode")
+        secret_name = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-platform-infra/waf/origin-verify-secret-name")
+
+        enforced = CfnCondition(self, "OriginVerifyEnforced", expression=Fn.condition_equals(mode, "enforce"))
+        # Secrets Manager appends six random characters to the ARN: without them the policy matches no secret
+        secret_arn = self.format_arn(
+            service="secretsmanager", resource="secret", resource_name=f"{secret_name}-??????", arn_format=ArnFormat.COLON_RESOURCE_NAME
+        )
+        return OriginVerify(mode=mode, secret_name=secret_name, secret_arn=secret_arn, enforced=enforced)
 
     def _add_authentication(
         self,
@@ -133,45 +158,57 @@ class BffSubscriptionsAuthStack(Stack):
 
         return authentication_function
 
-    def _add_authentication_routes(self, http_api: IHttpApi, authentication_function: Function, session_authorizer: HttpAuthorizer) -> None:
+    def _add_authentication_routes(
+        self,
+        http_api: IHttpApi,
+        authentication_function: Function,
+        session_authorizer: HttpAuthorizer,
+        origin_authorizer: HttpAuthorizer,
+        origin_verify_enforced: CfnCondition,
+    ) -> None:
         # The integration takes the logical ID of the first route bound to it: keep the login route first
         authentication_integration = HttpLambdaIntegration("AuthenticationIntegration", authentication_function)
 
-        WebApiRoute(
+        login_route = WebApiRoute(
             self,
             "AuthenticationLoginRoute",
             http_api=http_api,
             route_key=HttpRouteKey.with_("/auth/login", HttpMethod.GET),
             integration=authentication_integration,
         )
-        WebApiRoute(
+        callback_route = WebApiRoute(
             self,
             "AuthenticationCallbackRoute",
             http_api=http_api,
             route_key=HttpRouteKey.with_("/auth/callback", HttpMethod.GET),
             integration=authentication_integration,
         )
-        WebApiRoute(
+        session_route = WebApiRoute(
             self,
             "AuthenticationSessionRoute",
             http_api=http_api,
             route_key=HttpRouteKey.with_("/auth/session", HttpMethod.GET),
             integration=authentication_integration,
         )
-        WebApiRoute(
+        refresh_route = WebApiRoute(
             self,
             "AuthenticationRefreshRoute",
             http_api=http_api,
             route_key=HttpRouteKey.with_("/auth/refresh", HttpMethod.POST),
             integration=authentication_integration,
         )
-        WebApiRoute(
+        logout_route = WebApiRoute(
             self,
             "AuthenticationLogoutRoute",
             http_api=http_api,
             route_key=HttpRouteKey.with_("/auth/logout", HttpMethod.POST),
             integration=authentication_integration,
         )
+        _attach_origin_authorizer_when_enforced(login_route, origin_authorizer, origin_verify_enforced)
+        _attach_origin_authorizer_when_enforced(callback_route, origin_authorizer, origin_verify_enforced)
+        _attach_origin_authorizer_when_enforced(session_route, origin_authorizer, origin_verify_enforced)
+        _attach_origin_authorizer_when_enforced(refresh_route, origin_authorizer, origin_verify_enforced)
+        _attach_origin_authorizer_when_enforced(logout_route, origin_authorizer, origin_verify_enforced)
         session_route_authorizer = HttpAuthorizer.from_http_authorizer_attributes(
             self, "SessionRouteAuthorizer", authorizer_id=session_authorizer.authorizer_id, authorizer_type="CUSTOM"
         )
@@ -192,6 +229,7 @@ class BffSubscriptionsAuthStack(Stack):
         session_storage: SessionStorage,
         web_client: WebClient,
         *,
+        origin_verify: OriginVerify,
         identities_table: TableV2,
     ) -> HttpAuthorizer:
         env_slug = environment_config.env_slug
@@ -228,6 +266,8 @@ class BffSubscriptionsAuthStack(Stack):
                 "COGNITO_CLIENT_ID": web_client.client.user_pool_client_id,
                 "COGNITO_CLIENT_SECRET_ARN": web_client.secret.secret_arn,
                 "IDENTITIES_TABLE_ARN": identities_table.table_arn,
+                "ORIGIN_VERIFY_MODE": origin_verify.mode,
+                "ORIGIN_VERIFY_SECRET_NAME": origin_verify.secret_name,
                 "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authorization",
             },
         )
@@ -238,6 +278,9 @@ class BffSubscriptionsAuthStack(Stack):
         authorization_session_function.add_to_role_policy(
             PolicyStatement(actions=["dynamodb:Query"], resources=[f"{identities_table.table_arn}/index/byIdentityId"])
         )
+        authorization_session_function.add_to_role_policy(
+            PolicyStatement(actions=["secretsmanager:GetSecretValue"], resources=[origin_verify.secret_arn])
+        )
 
         session_authorizer = HttpAuthorizer(
             self,
@@ -246,7 +289,10 @@ class BffSubscriptionsAuthStack(Stack):
             type=HttpAuthorizerType.LAMBDA,
             authorizer_name="session",
             authorizer_uri=f"arn:{self.partition}:apigateway:{self.region}:lambda:path/2015-03-31/functions/{authorization_session_function.function_arn}/invocations",
-            identity_source=["$request.header.cookie"],
+            # Under enforce the header joins the cache key: without it a cookie that once passed Amplify skips the check for 5 minutes
+            identity_source=Token.as_list(
+                Fn.condition_if(origin_verify.enforced.logical_id, [_COOKIE_SOURCE, _ORIGIN_VERIFY_SOURCE], [_COOKIE_SOURCE])
+            ),
             enable_simple_responses=True,
             results_cache_ttl=Duration.minutes(5),
         )
@@ -264,6 +310,61 @@ class BffSubscriptionsAuthStack(Stack):
             string_value=session_authorizer.authorizer_id,
         )
         return session_authorizer
+
+    def _add_origin_authorization(
+        self, http_api: IHttpApi, environment_config: EnvironmentConfig, code_path: Path, origin_verify: OriginVerify
+    ) -> HttpAuthorizer:
+        env_slug = environment_config.env_slug
+
+        authorization_origin_lambda_log_group = LogGroup(
+            self,
+            "AuthorizationOriginLambdaLogGroup",
+            log_group_name=f"/avila-labs/{env_slug}/bff-subscriptions-authorization-origin-lambda-log-group",
+            retention=RetentionDays.ONE_MONTH,
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+        authorization_origin_function = Function(
+            self,
+            "AuthorizationOriginFunction",
+            function_name=f"bff-subscriptions-authorization-origin-function-{env_slug}",
+            handler="bff_subscriptions.web.lambdas.origin_authorizer_function.handler",
+            runtime=Runtime.PYTHON_3_14,
+            architecture=Architecture.ARM_64,
+            code=Code.from_asset(str(code_path)),
+            memory_size=1769,
+            timeout=Duration.seconds(10),
+            logging_format=LoggingFormat.JSON,
+            log_group=authorization_origin_lambda_log_group,
+            tracing=Tracing.ACTIVE,
+            environment={
+                "ORIGIN_VERIFY_MODE": origin_verify.mode,
+                "ORIGIN_VERIFY_SECRET_NAME": origin_verify.secret_name,
+                "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authorization",
+            },
+        )
+        authorization_origin_function.add_to_role_policy(
+            PolicyStatement(actions=["secretsmanager:GetSecretValue"], resources=[origin_verify.secret_arn])
+        )
+
+        origin_authorizer = HttpAuthorizer(
+            self,
+            "OriginAuthorizer",
+            http_api=http_api,
+            type=HttpAuthorizerType.LAMBDA,
+            authorizer_name="origin",
+            authorizer_uri=f"arn:{self.partition}:apigateway:{self.region}:lambda:path/2015-03-31/functions/{authorization_origin_function.function_arn}/invocations",
+            identity_source=[_ORIGIN_VERIFY_SOURCE],
+            enable_simple_responses=True,
+            results_cache_ttl=Duration.minutes(5),
+        )
+        authorization_origin_function.add_permission(
+            "OriginAuthorizerInvokePermission",
+            principal=ServicePrincipal("apigateway.amazonaws.com"),
+            source_arn=self.format_arn(
+                service="execute-api", resource=http_api.api_id, resource_name=f"authorizers/{origin_authorizer.authorizer_id}"
+            ),
+        )
+        return origin_authorizer
 
     def _add_alarms(self, http_api: IHttpApi, environment_config: EnvironmentConfig) -> None:
         env_slug = environment_config.env_slug
@@ -310,3 +411,10 @@ class BffSubscriptionsAuthStack(Stack):
             treat_missing_data=TreatMissingData.NOT_BREACHING,
         )
         lambda_throttle_alarm.add_alarm_action(SnsAction(alarm_topic))
+
+
+def _attach_origin_authorizer_when_enforced(route: HttpRoute, origin_authorizer: HttpAuthorizer, enforced: CfnCondition) -> None:
+    # HttpRoute only binds a fixed authorizer: a conditional one has to go on the CloudFormation properties
+    cfn_route = cast(CfnRoute, route.node.default_child)
+    cfn_route.add_property_override("AuthorizationType", Fn.condition_if(enforced.logical_id, "CUSTOM", "NONE"))
+    cfn_route.add_property_override("AuthorizerId", Fn.condition_if(enforced.logical_id, origin_authorizer.authorizer_id, Aws.NO_VALUE))

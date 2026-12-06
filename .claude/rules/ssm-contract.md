@@ -24,3 +24,5 @@ paths:
 | reads     | `/avila-labs/<env-slug>/cdk-platform-infra/cognito/issuer-url`               | cdk-platform-infra  |
 | reads     | `/avila-labs/<env-slug>/cdk-platform-infra/cognito/user-pool-id`             | cdk-platform-infra  |
 | reads     | `/avila-labs/<env-slug>/cdk-platform-infra/dns/zone-name`                    | cdk-platform-infra  |
+| reads     | `/avila-labs/<env-slug>/cdk-platform-infra/waf/origin-verify-mode`           | cdk-platform-infra  |
+| reads     | `/avila-labs/<env-slug>/cdk-platform-infra/waf/origin-verify-secret-name`    | cdk-platform-infra  |
