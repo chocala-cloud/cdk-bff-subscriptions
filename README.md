@@ -61,17 +61,18 @@ and the whole system in its
 
 ## Costs
 
-Measured in AWS Cost Explorer for November 2026, in US dollars before tax:
+Measured in AWS Cost Explorer for November 2026, in US dollars, per environment:
 
-| What this repository creates                         | Development | Production |
-| ---------------------------------------------------- | ----------: | ---------: |
-| KMS session key                                      |        1.00 |       0.74 |
-| Secrets Manager: client and login-state secrets      |        0.65 |       0.55 |
-| API Gateway, Lambda, DynamoDB, SNS, X-Ray, dashboard |       <0.01 |      <0.01 |
-| **This repository**                                  |    **1.65** |   **1.29** |
+| Service and resource                                        | Development | Production |
+| ----------------------------------------------------------- | ----------: | ---------: |
+| KMS: the session key                                        |        1.00 |       0.74 |
+| Secrets Manager: the client and login-state secrets         |        0.65 |       0.55 |
+| API Gateway, Lambda, DynamoDB, SNS, X-Ray and the dashboard |       <0.01 |      <0.01 |
+| **This repository**                                         |    **1.65** |   **1.29** |
+| The whole account, every repository and tax included        |        4.56 |       4.49 |
 
-The whole account, every repository and tax included, cost 4.56 in development and 4.49 in production.
-The split is by service: the `Project` tag on every stack is not yet a cost allocation tag. The three
+The split is by service, because the `Project` tag on every stack is not yet a cost allocation tag, so
+Cost Explorer cannot group by repository. Every figure but the last row is before tax. The three
 alarms are part of the account's shared CloudWatch cost.
 
 ## Getting started
