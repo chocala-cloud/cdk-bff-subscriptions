@@ -110,8 +110,7 @@ import-linter keeps the layers independent of each other, and `tests.unit` free 
   Stateless calls go to the real client against WireMock; stateful ones to DynamoDB Local or moto server.
   No respx, pytest-httpserver or moto's in-process `mock_aws`.
 - **The test tables come from the synthesised templates** (`tests/support/containers.py`): one source of truth
-  for keys and indexes. The exception is `modulith_identities`, cdk-modulith-core's table that
-  `scripts/migrate_identities.py` reads: this repo cannot synthesise it.
+  for keys and indexes.
 - `monkeypatch.setenv` only in `tests/functional`, where `os.environ` is the seam: `AWS_ENDPOINT_URL_<SERVICE>`
   points boto3 at the containers and `COGNITO_ENDPOINT_URL` the Cognito client at WireMock. A fixture clears each
   Lambda's cached builders (`_build_<use_case>_port`, the shared DynamoDB resource and secrets provider) and
