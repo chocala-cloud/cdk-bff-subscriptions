@@ -35,10 +35,17 @@ repos:
   - repo: local
     hooks:
       - id: no-workflow-environment
-        name: workflows never set environment (it replaces ref in the OIDC subject)
+        name: only the production deploy sets environment (it replaces ref in the OIDC subject)
         language: pygrep
         entry: '^\s*environment:'
         files: ^\.github/workflows/
+        exclude: ^\.github/workflows/deploy-prod\.yml$
+      - id: production-deploy-waits-for-approval
+        name: the production deploy runs in the environment production
+        language: pygrep
+        entry: '^\s*environment: production$'
+        args: [--negate]
+        files: ^\.github/workflows/deploy-prod\.yml$
       - id: deploys-stop-on-destructive-changes
         name: deploy workflows carry --require-approval destructive
         language: pygrep
