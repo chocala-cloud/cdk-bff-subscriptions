@@ -6,15 +6,15 @@ import pytest
 from bff_subscriptions.web.domain.model.errors import SessionNotFoundError
 from bff_subscriptions.web.domain.model.identity import Identity
 from bff_subscriptions.web.domain.model.session import Session
+from bff_subscriptions.web.domain.model.token import TokenSet
 from bff_subscriptions.web.domain.port.inbound.authorize_session_port import AuthorizeSessionInputValue
 from bff_subscriptions.web.domain.usecase.authorize_session_use_case import AuthorizeSessionUseCase
+from tests.support.factory.session import NOW, create_session
 from tests.support.web.stubs import (
-    NOW,
     AuthorizationServerClientStub,
     EncryptionClientStub,
     IdentityClientStub,
     SessionRepositoryStub,
-    create_session,
 )
 
 pytestmark = pytest.mark.unit
@@ -51,7 +51,7 @@ def _use_case(
         session_repository=repository,
         encryption_client=EncryptionClientStub(),
         authorization_server_client=authorization_server_client or AuthorizationServerClientStub(),
-        identity_client=identity_client or IdentityClientStub(by_subject={"sub-ana": Identity("identity-ana", "person-ana")}),
+        identity_client=identity_client or IdentityClientStub(by_subject={"sub-ana": Identity("identity-ana", "person-ana", "ana@example.com")}),
         clock=lambda: NOW + elapsed,
     )
 
@@ -97,6 +97,31 @@ def test_revalidation_keeps_the_session_id_and_the_absolute_lifetime() -> None:
     assert (session.session_id, session.expires_at) == (_SESSION_ID, NOW + timedelta(days=30))
 
 
+def test_revalidation_writes_the_email_of_the_new_id_token() -> None:
+    authorization_server_client = AuthorizationServerClientStub(tokens=TokenSet(id_token="new-id-token", refresh_token="refresh-token"))
+    identity_client = IdentityClientStub(by_subject={"sub-ana": Identity("identity-ana", "person-ana", "ana@old.example")})
+
+    _use_case(
+        _repository(), elapsed=timedelta(hours=1), authorization_server_client=authorization_server_client, identity_client=identity_client
+    ).handle(_INPUT)
+
+    assert authorization_server_client.claimed == ["new-id-token"]
+    assert identity_client.email_updates == [authorization_server_client.claims]
+
+
+@pytest.mark.parametrize(
+    ("revalidated", "elapsed"),
+    [(timedelta(0), timedelta(minutes=5)), (timedelta(hours=1), timedelta(hours=1, minutes=5))],
+    ids=["fresh-session", "due-last-seen-only"],
+)
+def test_session_not_due_for_revalidation_writes_no_email(revalidated: timedelta, elapsed: timedelta) -> None:
+    identity_client = IdentityClientStub(by_subject={"sub-ana": Identity("identity-ana", "person-ana", "ana@example.com")})
+
+    _use_case(_repository(_session(revalidated=revalidated)), elapsed=elapsed, identity_client=identity_client).handle(_INPUT)
+
+    assert identity_client.email_updates == []
+
+
 def test_a_due_revalidation_leaves_a_recent_last_seen_alone() -> None:
     repository = _repository(_session(last_seen=timedelta(minutes=90)))
 
@@ -124,13 +149,14 @@ def test_session_cognito_refuses_ends() -> None:
     assert repository.sessions == {}
 
 
-def test_session_of_a_vanished_identity_ends() -> None:
+def test_session_of_a_vanished_identity_ends_without_an_email_write() -> None:
     repository = _repository()
+    identity_client = IdentityClientStub()
 
     with pytest.raises(SessionNotFoundError):
-        _use_case(repository, elapsed=timedelta(hours=2), identity_client=IdentityClientStub()).handle(_INPUT)
+        _use_case(repository, elapsed=timedelta(hours=2), identity_client=identity_client).handle(_INPUT)
 
-    assert repository.sessions == {}
+    assert (repository.sessions, identity_client.email_updates) == ({}, [])
 
 
 def test_a_lost_race_still_authorizes_and_keeps_the_winner() -> None:

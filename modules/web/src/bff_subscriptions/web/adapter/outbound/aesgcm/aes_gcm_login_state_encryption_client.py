@@ -28,6 +28,7 @@ class AesGcmLoginStateEncryptionClient(LoginStateEncryptionClient):
             "state": login_state.state,
             "codeVerifier": login_state.code_verifier,
             "returnTo": login_state.return_to,
+            "redirectUri": login_state.redirect_uri,
             "issuedAt": to_timestamp(login_state.issued_at),
         }
         nonce = secrets.token_bytes(_NONCE_BYTES)
@@ -45,6 +46,7 @@ class AesGcmLoginStateEncryptionClient(LoginStateEncryptionClient):
             state=fields["state"],
             code_verifier=fields["codeVerifier"],
             return_to=fields["returnTo"],
+            redirect_uri=fields["redirectUri"],
             issued_at=parse_timestamp(fields["issuedAt"]),
         )
 

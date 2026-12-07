@@ -7,4 +7,5 @@ class LoginState:
     state: str
     code_verifier: str = field(repr=False)
     return_to: str
+    redirect_uri: str
     issued_at: datetime

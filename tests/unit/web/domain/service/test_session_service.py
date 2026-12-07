@@ -4,7 +4,7 @@ from datetime import timedelta
 import pytest
 
 from bff_subscriptions.web.domain.service.session_service import SessionService
-from tests.support.web.stubs import NOW, create_session
+from tests.support.factory.session import NOW, create_session
 
 pytestmark = pytest.mark.unit
 

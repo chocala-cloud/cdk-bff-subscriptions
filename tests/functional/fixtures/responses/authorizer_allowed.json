@@ -1,0 +1,7 @@
+{
+  "isAuthorized": true,
+  "context": {
+    "identityId": "<ulid>",
+    "personId": "<ulid>"
+  }
+}

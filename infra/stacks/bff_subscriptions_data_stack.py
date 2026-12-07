@@ -92,8 +92,7 @@ class BffSubscriptionsDataStack(Stack):
                 GlobalSecondaryIndexPropsV2(
                     index_name="byIdentityId",
                     partition_key=Attribute(name="identityId", type=AttributeType.STRING),
-                    projection_type=ProjectionType.INCLUDE,
-                    non_key_attributes=["personId", "status"],
+                    projection_type=ProjectionType.ALL,
                 )
             ],
             billing=Billing.on_demand(),
@@ -124,8 +123,8 @@ class BffSubscriptionsDataStack(Stack):
             o_auth=OAuthSettings(
                 flows=OAuthFlows(authorization_code_grant=True),
                 scopes=[OAuthScope.OPENID, OAuthScope.EMAIL],
-                callback_urls=[f"{app_url}/api/auth/callback"],
-                logout_urls=[landing_url],
+                callback_urls=[f"{app_url}/api/auth/callback", *environment_config.extra_callback_urls],
+                logout_urls=[landing_url, *environment_config.extra_logout_urls],
             ),
             supported_identity_providers=[UserPoolClientIdentityProvider.COGNITO],
             prevent_user_existence_errors=True,

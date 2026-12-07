@@ -1,4 +1,3 @@
-import json
 import os
 import shutil
 import socket
@@ -12,13 +11,14 @@ from typing import Any, NoReturn
 import httpx
 import pytest
 
+from tests.support.fixtures import load_event
+
 pytestmark = pytest.mark.packaging
 
 _ROOT = Path(__file__).resolve().parents[2]
 _PACKAGE = _ROOT / "dist" / "web" / "package"
 _ZIP = _ROOT / "dist" / "web" / "bff_subscriptions_web.zip"
 _SOURCES = sorted(_ROOT.glob("modules/*/src/bff_subscriptions"))
-_EVENTS = Path(__file__).resolve().parent / "events"
 _LAMBDA_IMAGE = "public.ecr.aws/lambda/python:3.14"
 _UNCHECKED_HASH = 0b01  # PEP 552 flags: hash-based, the source is never checked
 # Building a port needs every variable, but no AWS call happens before these answers
@@ -32,8 +32,9 @@ _ENVIRONMENT = {
     "COGNITO_USER_POOL_ID": "eu-west-1_test",
     "COGNITO_CLIENT_ID": "client-1",
     "COGNITO_CLIENT_SECRET_ARN": "arn:aws:secretsmanager:eu-west-1:111111111111:secret:client-secret",
-    "COGNITO_REDIRECT_URI": "https://app.test/api/auth/callback",
     "IDENTITIES_TABLE_ARN": "arn:aws:dynamodb:eu-west-1:111111111111:table/identities",
+    "ORIGIN_VERIFY_MODE": "off",
+    "ORIGIN_VERIFY_SECRET_NAME": "avila-labs/development/cdk-platform-infra/waf/origin-verify",
 }
 
 
@@ -178,7 +179,7 @@ def test_artifact_ships_pyjwt_with_its_crypto_backend(package: Path) -> None:
 
 @pytest.mark.parametrize("lambda_runtime", ["bff_subscriptions.web.lambdas.auth_function.handler"], indirect=True)
 def test_callback_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None:
-    event = json.loads((_EVENTS / "http_api_v2_auth_callback_without_code.json").read_text())
+    event = load_event("packaging", "http_api_v2_auth_callback_without_code")
 
     response = _invoke(lambda_runtime, event)
 
@@ -186,8 +187,22 @@ def test_callback_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None
     assert response["cookies"] == ["__Host-avl-login=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"]
 
 
+@pytest.mark.parametrize("lambda_runtime", ["bff_subscriptions.web.lambdas.auth_function.handler"], indirect=True)
+def test_identity_route_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None:
+    event = load_event("packaging", "http_api_v2_auth_identities_me_without_identity")
+
+    assert _invoke(lambda_runtime, event)["statusCode"] == 401
+
+
 @pytest.mark.parametrize("lambda_runtime", ["bff_subscriptions.web.lambdas.session_authorizer_function.handler"], indirect=True)
 def test_session_authorizer_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None:
-    event = json.loads((_EVENTS / "api_gateway_authorizer_v2_session_without_session_cookie.json").read_text())
+    event = load_event("packaging", "api_gateway_authorizer_v2_session_without_session_cookie")
 
     assert _invoke(lambda_runtime, event) == {"errorMessage": "Unauthorized"}
+
+
+@pytest.mark.parametrize("lambda_runtime", ["bff_subscriptions.web.lambdas.origin_authorizer_function.handler"], indirect=True)
+def test_origin_authorizer_answers_inside_the_lambda_runtime(lambda_runtime: str) -> None:
+    event = load_event("packaging", "api_gateway_authorizer_v2_origin")
+
+    assert _invoke(lambda_runtime, event) == {"isAuthorized": True}

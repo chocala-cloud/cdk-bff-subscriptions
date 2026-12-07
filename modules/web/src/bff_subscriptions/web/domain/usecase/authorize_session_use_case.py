@@ -46,15 +46,17 @@ class AuthorizeSessionUseCase(AuthorizeSessionPort):
     def _revalidate(self, session_id: str, session: Session, now: datetime) -> Session:
         refresh_token = self.encryption_client.decrypt_refresh_token(session.encrypted_refresh_token)
         try:
-            self.authorization_server_client.refresh(refresh_token)
+            tokens = self.authorization_server_client.refresh(refresh_token)
         except InternalServerError as error:
             self.session_repository.delete(session_id)
             raise SessionNotFoundError from error
 
+        claims = self.authorization_server_client.get_token_claims(tokens.id_token)
         identity = self.identity_client.find_by_identity_id(session.identity_id)
         if identity is None:
             self.session_repository.delete(session_id)
             raise SessionNotFoundError
+        self.identity_client.update_email(claims)
         return replace(session, person_id=identity.person_id, revalidated_at=now)
 
     def _update(self, session: Session) -> Session:

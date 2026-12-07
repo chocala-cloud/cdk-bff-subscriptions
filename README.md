@@ -1,157 +1,231 @@
 # cdk-bff-subscriptions
 
-The web entry of the subscriptions API: the backend half of the web BFF. An HTTP API behind the
-Amplify proxy (`/api/*`), `lambda-auth` (OAuth 2.0 authorization code + PKCE with a confidential
-Cognito client, sessions in a cookie), the session authorizer that turns the cookie into the user
-context, and the routes that map its HTTP paths to Lambda functions.
+[![CI](https://github.com/chocala-cloud/cdk-bff-subscriptions/actions/workflows/ci.yml/badge.svg)](https://github.com/chocala-cloud/cdk-bff-subscriptions/actions/workflows/ci.yml)
 
-## Stacks
+The web's entry to [Chocala](https://github.com/chocala-cloud/ai-product-engineering-context)'s API: an
+HTTP API reached through the web app's `/api/*` proxy, the `auth` function that signs people in and keeps
+their session on the server, and the session authorizer in front of every `/v1/*` route. Written with the
+AWS CDK in Python.
 
-| Stack                                     | What it owns                                                                                                                    |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `BffSubscriptionsData-<env-slug>`         | `sessions` and `identities` tables, session KMS key, login-state secret, the web Cognito client and its secret                  |
-| `BffSubscriptions-<env-slug>`             | HTTP API (without a stage) and the parameters that publish it                                                                   |
-| `BffSubscriptionsAuth-<env-slug>`         | the `lambda-auth` functions, the `/auth/*` routes and their throttling, the session authorizer and its parameter, X-Ray, alarms |
-| `BffSubscriptions<Area>Routes-<env-slug>` | the routes of one area and their throttling: `Identity`, until `cdk-modulith-core` registers it                                 |
-| `BffSubscriptionsStage-<env-slug>`        | the `$default` stage: default and per-route throttling, access logs. Deployed after every stack with routes                     |
-| `GithubAccessBffSubscriptions-<env-slug>` | the GitHub Actions deploy and diff roles, deployed locally only                                                                 |
+## Why it exists
 
-## Modules
+Chocala is a SaaS where the members of an organization recognise each other with kudos. Its web app
+signs people in through Amazon Cognito, but the browser never holds a token: it holds one cookie, and
+this repository keeps everything else. It is the backend half of the web's BFF (backend for frontend).
 
-The Lambda code is a uv workspace under `modules/`: one hexagon per module, in the `bff_subscriptions`
-namespace package. The artifact (`dist/web/package`) ships every module.
+- **The browser holds only a cookie.** The `auth` function completes Cognito's authorization-code flow
+  with PKCE as a confidential client, stores the session in DynamoDB and sets the `__Host-avl-session`
+  cookie
+  ([ADR-003](https://github.com/chocala-cloud/ai-product-engineering-context/blob/main/decisions/ADR-003-authenticate-with-cognito-managed-login.md)).
+- **The API is reached only through the web app's proxy**, on its default `execute-api` URL, with no
+  CloudFront and no custom domain
+  ([ADR-007](https://github.com/chocala-cloud/ai-product-engineering-context/blob/main/decisions/ADR-007-api-entries-cloudfront-waf-http-apis.md)).
+- **The identity mapping lives here**, from the sign-in's subject to the identity and its derived
+  `personId`, as a library a future mobile entry reuses
+  ([ADR-017](https://github.com/chocala-cloud/ai-product-engineering-context/blob/main/decisions/ADR-017-function-granularity-and-cross-boundary-communication.md)
+  decisions 6b and 6j).
+- **Other repositories register their own routes** on this API, so it never depends on them (ADR-017
+  decision 6e).
 
-| Module                            | What it owns                                                                                                                            |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `web` (`bff_subscriptions.web`)   | the token handler: the `/auth/*` controllers, the cookie session, the Cognito code flow, the session authorizer and the Lambda handlers |
-| `auth` (`bff_subscriptions.auth`) | the identity mapping, from the IdP subject to the identity and its derived `personId`, which every entry reuses                         |
+## Architecture
 
-A module calls another only through the callee's internal inbound adapter (`adapter/inbound/internal/`),
-from an outbound adapter of its own (`adapter/outbound/internal/`). The callee builds that adapter in its
-`config/`, and only the caller's Lambda handlers call that builder. import-linter enforces both rules.
+[![cdk-bff-subscriptions: its six stacks, the request path through the HTTP API, and the repositories around it](.github/readme/architecture.drawio.svg)](.github/readme/architecture.drawio.svg)
 
-## Routes
+The diagram shows what `main` deploys, read on 2026-12-06. Development and production are identical,
+each in its own account.
 
-| Stack                            | Routes                                                                                                  | Authorizer | Target                                     |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------ |
-| `BffSubscriptionsAuth`           | `GET /auth/login`, `GET /auth/callback`, `GET /auth/session`, `POST /auth/refresh`, `POST /auth/logout` | none       | this repo's `lambda-auth` functions        |
-| `BffSubscriptionsIdentityRoutes` | `GET /v1/identities/me`                                                                                 | `session`  | `cdk-modulith-core` identity `GetIdentity` |
+- **`BffSubscriptions`** holds the HTTP API and publishes its URL and ID.
+- **`BffSubscriptionsAuth`** holds the three functions, on Python 3.14, arm64 and with X-Ray: `auth`,
+  behind the five `/auth/*` routes and `GET /v1/identities/me`; the session authorizer, which turns
+  the cookie into the user context and revalidates with Cognito once an hour; and the origin authorizer,
+  which guards the `/auth/*` routes once the platform enforces the origin check (see [Security](#security)).
+  Three alarms (API 5xx, function errors, throttles) publish to an SNS topic that has no subscriber yet.
+- **`BffSubscriptionsData`** holds the stateful resources, all retained: the `sessions` table with a TTL,
+  the `identities` table, the KMS key that encrypts refresh tokens, the client and login-state secrets,
+  and the web's confidential Cognito app client.
+- **`BffSubscriptionsStage`** holds the `$default` stage, deployed after every stack with routes: access
+  logs, 100 requests per second (burst 200) by default and 20 (burst 40) on each `/auth/*` route.
+- **`BffSubscriptionsCloudWatch`** draws a dashboard of the three functions;
+  **`GithubAccessBffSubscriptions`** holds the roles GitHub Actions assumes through OIDC.
 
-The `session` authorizer passes `{identityId, personId?}` in `requestContext.authorizer.lambda`.
+The code is a uv workspace under [`modules/`](modules), in the `bff_subscriptions` namespace: `web` is the
+token handler (the `/auth/*` controllers, the cookie session, the Cognito flow, both authorizers) and
+`auth` is the identity mapping. Each is hexagonal, and `web` reaches `auth` only through its internal
+client; [`.importlinter`](.importlinter) enforces both. The sign-in journey is told step by step in the
+context repository's
+[`flows/sign-in.md`](https://github.com/chocala-cloud/ai-product-engineering-context/blob/main/flows/sign-in.md),
+the internals in
+[`ARCHITECTURE.md`](https://github.com/chocala-cloud/ai-product-engineering-context/blob/main/repos/cdk-bff-subscriptions/ARCHITECTURE.md),
+and the whole system in its
+[AWS architecture](https://github.com/chocala-cloud/ai-product-engineering-context/blob/main/infrastructure/aws-architecture.md).
 
-## Registering a route from another repository
+## Costs
 
-Each repository defines its own routes on this HTTP API, from the IDs published in SSM. The route's
-Lambda integration creates the invoke permission in that repository's stack, on its own function. The
-`$default` stage auto-deploys, so the route goes live without redeploying this repository.
+Measured in AWS Cost Explorer for November 2026, in US dollars, per environment:
 
-### Path prefixes
+| Service and resource                                        | Development | Production |
+| ----------------------------------------------------------- | ----------: | ---------: |
+| KMS: the session key                                        |        1.00 |       0.74 |
+| Secrets Manager: the client and login-state secrets         |        0.65 |       0.55 |
+| API Gateway, Lambda, DynamoDB, SNS, X-Ray and the dashboard |       <0.01 |      <0.01 |
+| **This repository**                                         |    **1.65** |   **1.29** |
+| The whole account, every repository and tax included        |        4.56 |       4.49 |
 
-Two stacks cannot create the same route key: each prefix has one owner.
+The split is by service, because the `Project` tag on every stack is not yet a cost allocation tag, so
+Cost Explorer cannot group by repository. Every figure but the last row is before tax. The three
+alarms are part of the account's shared CloudWatch cost.
 
-| Prefix             | Owner                   | Registered today by                           |
-| ------------------ | ----------------------- | --------------------------------------------- |
-| `/auth/*`          | `cdk-bff-subscriptions` | `BffSubscriptionsAuth`                        |
-| `/v1/identities/*` | `cdk-modulith-core`     | `BffSubscriptionsIdentityRoutes`, until moved |
-| `/v1/people/*`     | `cdk-modulith-core`     | `cdk-modulith-core`                           |
+## Getting started
 
-A new prefix is added to this table before its first route is deployed.
+Prerequisites: [mise](https://mise.jdx.dev), which installs the versions pinned in
+[`mise.toml`](mise.toml) (Python 3.14, uv, and Node 22 for the CDK CLI), and Docker or Podman: the
+integration and functional tests start DynamoDB Local and WireMock with testcontainers, and the packaging
+test runs the artifact in the arm64 Lambda image.
 
-### Every route has an authorizer
-
-`infra/web_api_route.py` defines `WebApiRoute`, an `HttpRoute` that refuses to synthesise
-without an authorizer unless its route key is in `ANONYMOUS_ROUTE_KEYS`. Each repository keeps its own
-copy of the file, with its own anonymous list (empty unless the repository serves public routes), and a
-template test asserting the `AuthorizationType` of every `AWS::ApiGatewayV2::Route` it creates.
-
-```python
-env_slug = environment_config.env_slug
-api_id = StringParameter.value_for_string_parameter(self, f"/avila-labs/{env_slug}/cdk-bff-subscriptions/web-api/api-id")
-session_authorizer_id = StringParameter.value_for_string_parameter(
-    self, f"/avila-labs/{env_slug}/cdk-bff-subscriptions/web-api/session-authorizer-id"
-)
-web_api = HttpApi.from_http_api_attributes(self, "WebApi", http_api_id=api_id)
-session_authorizer = HttpAuthorizer.from_http_authorizer_attributes(
-    self, "SessionAuthorizer", authorizer_id=session_authorizer_id, authorizer_type="CUSTOM"
-)
-WebApiRoute(
-    self,
-    "CreatePersonRoute",
-    http_api=web_api,
-    route_key=HttpRouteKey.with_("/v1/people", HttpMethod.POST),
-    integration=HttpLambdaIntegration("CreatePersonIntegration", create_person_function),
-    authorizer=session_authorizer,
-)
+```bash
+mise install
+make install    # uv sync and the pre-commit hooks
+make check      # format, types, import contracts, complexity, tests with coverage, synth
 ```
 
-Throttling stays here: the default and per-route limits are settings of the `$default` stage
-(`BffSubscriptionsStage`). A route registered elsewhere gets the stage's default limits unless a
-`RouteThrottle` for its key is added to this repository.
+Run `make install` from the main checkout rather than a worktree: the pre-commit hook is shared by every
+worktree. `make check` needs no AWS access. In development, the Cognito client also accepts a web running
+on `localhost`, so the web repository can sign in against the development account.
 
-## Contract (SSM Parameter Store)
+Commands verified on 2026-12-06.
 
-### Published
+## Deploy
 
-| Parameter                                                                    | Value                                                    | Read by                                         |
-| ---------------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------- |
-| `/avila-labs/<env-slug>/cdk-bff-subscriptions/api-url`                       | The HTTP API's `execute-api` endpoint, no trailing slash | `web-subscriptions` (the `/api/<*>` proxy rule) |
-| `/avila-labs/<env-slug>/cdk-bff-subscriptions/web-api/api-id`                | The HTTP API's ID                                        | `cdk-modulith-core` (its routes)                |
-| `/avila-labs/<env-slug>/cdk-bff-subscriptions/web-api/session-authorizer-id` | The ID of the `session` API Gateway authorizer           | `cdk-modulith-core` (its routes)                |
+GitHub Actions deploys the `BffSubscriptions*` stacks:
 
-Secrets Manager: `avila-labs/<env-slug>/cdk-bff-subscriptions/cognito/client-secret` and
-`avila-labs/<env-slug>/cdk-bff-subscriptions/login-state-secret`, read only by this repo's own Lambdas.
+| When                               | Workflow                                         | What it does                                                                       |
+| ---------------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| A pull request                     | [CI](.github/workflows/ci.yml)                   | The checks, every test layer and the packaged artifact                             |
+| A pull request                     | [CDK diff](.github/workflows/cdk-diff.yml)       | The development and production diffs, in the job summary                           |
+| A merge to `main`                  | [Deploy DEV](.github/workflows/deploy-dev.yml)   | Tests, then deploys `BffSubscriptions*-development`                                |
+| A `v*.*.*` tag pushed by the owner | [Deploy PROD](.github/workflows/deploy-prod.yml) | Tests, the owner's approval, the diff, then deploys `BffSubscriptions*-production` |
 
-### Read at deploy time
+|        | Development                                                         | Production                                                   |
+| ------ | ------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Local  | anyone with the development SSO profile                             | the owner only                                               |
+| GitHub | every push to `main`, or _Run workflow_ on _Deploy DEV_ from `main` | a `vX.Y.Z` tag pushed by the owner, approved in `production` |
 
-| Parameter                                                                            | Producer                                |
-| ------------------------------------------------------------------------------------ | --------------------------------------- |
-| `/avila-labs/<env-slug>/cdk-platform-infra/cognito/{user-pool-id,domain,issuer-url}` | `cdk-platform-infra`                    |
-| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-subscriptions-<env-slug>/url`  | `web-subscriptions`                     |
-| `/avila-labs/<env-slug>/web-subscriptions/chocala-web-landing-<env-slug>/url`        | `web-subscriptions`                     |
-| `/avila-labs/<env-slug>/cdk-modulith-core/identity/get-identity-function-arn`        | `cdk-modulith-core` (module `identity`) |
+- **Credentials.** The workflows assume the roles in `GithubAccessBffSubscriptions-<env-slug>` through
+  GitHub OIDC; no AWS key is stored anywhere. The production deploy waits for the owner's approval in the
+  GitHub environment `production`, and its role trusts only the owner's runs in that environment. People
+  use the AWS SSO profiles `avila-labs-dev` and `avila-labs-prod` with `make diff-dev`, `make deploy-dev`
+  and their production twins.
+- **Destructive changes** (a replacement or a deletion) fail in CI on purpose
+  (`--require-approval destructive`) and are deployed from a workstation.
+- **The access stacks** are deployed only from a workstation: `make deploy-github-stack-dev` and
+  `make deploy-github-stack-prod`.
+- **Retained resources.** Destroying `BffSubscriptionsData` on purpose leaves the tables, the key and the
+  Cognito app client behind; the app client is then deleted by hand with
+  `aws cognito-idp delete-user-pool-client`.
 
-## Commands
+## Usage
 
-| Command                                  | What it does                                                                                                |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `make install`                           | `uv sync` and the pre-commit hooks                                                                          |
-| `make check`                             | pre-commit, mypy, import-linter, complexipy, coverage, synth                                                |
-| `make test-int test-func`                | integration and functional layers (Docker)                                                                  |
-| `make test-pkg`                          | builds `dist/web/package` and runs it in the arm64 Lambda image (Docker)                                    |
-| `make diff-dev`, `make diff-prod`        | `cdk diff` of every stack but the access one                                                                |
-| `make deploy-dev`                        | deploys every stack but the access one to dev; `make deploy-prod` is run by the owner only                  |
-| `make diff-routes-dev ROUTES=Identity`   | `cdk diff` of one routes stack and the stage                                                                |
-| `make deploy-routes-dev ROUTES=Identity` | deploys only that routes stack and the stage (`--exclusively`); the `-prod` twins are run by the owner only |
-| `make deploy-github-stack-dev`           | deploys the GitHub Actions roles; `make deploy-github-stack-prod` too, both run by the owner only           |
+The anonymous routes answer through the web app's proxy:
 
-## Retained resources
-
-`cdk destroy` leaves the web Cognito client behind (`RemovalPolicy.RETAIN`). After destroying
-`BffSubscriptionsData-<env-slug>` on purpose, delete it by hand:
-
-```sh
-aws cognito-idp delete-user-pool-client --profile avila-labs-<dev|prod> \
-  --user-pool-id <user-pool-id> --client-id <client-id>
+```bash
+curl -i https://app.chocala.cloud/api/auth/session    # 401 without a session cookie, 200 with one
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://app.chocala.cloud/api/auth/login
+                                                       # 302 to Cognito's managed login
 ```
 
-## Deploys
+The routes are defined in
+[`infra/stacks/bff_subscriptions_auth_stack.py`](infra/stacks/bff_subscriptions_auth_stack.py): the five
+`/auth/*` routes without an authorizer (the origin authorizer once the platform enforces the origin
+check), and `GET /v1/identities/me` behind the session authorizer, which passes `{identityId, personId}`
+to the function in `requestContext.authorizer.lambda`.
 
-GitHub Actions deploys the `BffSubscriptions*-<env-slug>` stacks; the local `make deploy-*` targets
-keep working.
+### Registering a route from another repository
 
-- **Pull request:** the "CDK diff" checks show the development and production diffs in the job
-  summary.
-- **Merge to `main`:** "Deploy DEV" runs the tests and deploys `BffSubscriptions*-development`.
-- **Tag `v*.*.*` pushed by the owner:** "Deploy PROD" runs the tests, shows the diff and deploys
-  `BffSubscriptions*-production`. AWS refuses the role to anyone else.
-- **Replacements and deletions** fail in CI (`--require-approval destructive`): deploy them locally.
+Another repository adds its own routes to this API from two parameters this repository publishes in SSM
+Parameter Store, `web-api/api-id` and `web-api/session-authorizer-id`, under
+`/avila-labs/<env-slug>/cdk-bff-subscriptions/`. Its Lambda integration creates the invoke permission in
+its own stack, and the `$default` stage auto-deploys, so the route goes live without redeploying this
+repository. The person module does it in
+[`cdk-modulith-core`'s person stack](https://github.com/chocala-cloud/cdk-modulith-core/blob/main/infra/stacks/person_stack.py).
 
-The roles live in `GithubAccessBffSubscriptions-<env-slug>` and are deployed only from a workstation,
-before the first workflow run: `make deploy-github-stack-dev` and `make deploy-github-stack-prod`.
+Two rules keep that safe:
 
-### Who can deploy
+- **Each path prefix has one owner**, because two stacks cannot create the same route key. A new prefix
+  is added here before its first route is deployed.
 
-|        | DEV                                                                 | PROD                               |
-| ------ | ------------------------------------------------------------------- | ---------------------------------- |
-| Local  | anyone with the dev SSO profile                                     | the owner only                     |
-| GitHub | every push to `main`, or _Run workflow_ on _Deploy DEV_ from `main` | a `vX.Y.Z` tag pushed by the owner |
+  | Prefix             | Owner                   |
+  | ------------------ | ----------------------- |
+  | `/auth/*`          | `cdk-bff-subscriptions` |
+  | `/v1/identities/*` | `cdk-bff-subscriptions` |
+  | `/v1/people/*`     | `cdk-modulith-core`     |
+
+- **Every route has an authorizer.** [`infra/web_api_route.py`](infra/web_api_route.py) defines
+  `WebApiRoute`, which refuses to synthesise without an authorizer unless the route key is on its
+  anonymous list. Each repository keeps its own copy, with a template test on every route's
+  `AuthorizationType`. Here the `/auth/*` routes take an `Fn::If` on the `OriginVerifyEnforced`
+  condition: `CUSTOM` with the origin authorizer under `enforce`, `NONE` otherwise.
+
+Throttling stays here, as settings of the stage: a route registered elsewhere gets the default limits
+unless a per-route limit for its key is added to this repository. The parameters this repository reads
+come from [`cdk-platform-infra`](https://github.com/chocala-cloud/cdk-platform-infra) (Cognito, and the
+WAF's origin-verify mode and secret name) and
+[`web-subscriptions`](https://github.com/chocala-cloud/web-subscriptions) (the apps' URLs, for the
+callback and logout URLs); `web-subscriptions` reads its `api-url` back for the proxy.
+
+## Tests
+
+```bash
+make test         # every layer
+make coverage     # unit, infra and integration, with the 90% coverage floor
+make test-func    # the handlers end to end
+make test-pkg     # builds dist/web/package and runs it in the arm64 Lambda image
+make mutation     # mutation testing, slow
+```
+
+| Layer                                     | Proves                                                                    |
+| ----------------------------------------- | ------------------------------------------------------------------------- |
+| [`tests/unit/`](tests/unit)               | The use cases, the domain services and the configuration, with no I/O     |
+| [`tests/integration/`](tests/integration) | Each adapter against DynamoDB Local and a WireMock Cognito                |
+| [`tests/functional/`](tests/functional)   | Each handler, from an API Gateway event to its response and cookies       |
+| [`tests/packaging/`](tests/packaging)     | The built artifact runs in the Lambda image                               |
+| [`tests/infra/`](tests/infra)             | Each stack's template: routes, authorizers, throttles, retained resources |
+
+The import contracts in [`.importlinter`](.importlinter) also keep the layers independent and the unit
+tests free of I/O. A new route comes with its use case's unit tests, a functional fixture and the
+template assertion on its authorizer.
+
+## Security
+
+- **The cookie** is `__Host-` prefixed, `Secure`, `HttpOnly` and `SameSite=Lax`; it carries only a
+  session ID.
+- **Tokens stay on the server.** Refresh tokens are encrypted with the KMS key; the Cognito client secret
+  and the login-state secret live in Secrets Manager and are read only by this repository's functions.
+- **Only through the proxy.** The platform's WAF, in front of the web app, adds an `x-amzn-waf-origin-verify`
+  header to what the proxy forwards. Both authorizers compare it with the current and previous values of
+  the platform's origin-verify secret, replicated to this account, and the platform's mode decides the
+  outcome: `off` skips the check, `insert` logs a missing or wrong header and lets the request through,
+  `enforce` answers 403. Under `enforce` the header is also an identity source, so a request without it gets
+  a 401 from API Gateway before any function runs.
+- **Abuse limits.** Each `/auth/*` route is throttled on its own, and the alarms watch errors and
+  throttles.
+- **No long-lived credentials.** CI uses GitHub OIDC roles; people use AWS SSO.
+- **Reporting a vulnerability:** use this repository's Security tab, _Report a vulnerability_, rather
+  than a public issue.
+
+## Contributing
+
+Contributions are by invitation, and issues are welcome. Branches, commits and pull requests follow the
+conventions in the context repository's
+[`CONTRIBUTING.md`](https://github.com/chocala-cloud/ai-product-engineering-context/blob/main/CONTRIBUTING.md).
+`.orca/new-worktree.sh` creates a worktree for a new branch with that naming.
+
+## Status
+
+Deployed in both environments. The organization authorizer is agreed and not built yet; the origin check
+blocks nothing until the platform's mode is `enforce`; the SNS topic gets a subscriber with the alarms'
+owner. Work in progress is tracked in this repository's
+[issues](https://github.com/chocala-cloud/cdk-bff-subscriptions/issues).
+
+## Licence
+
+© 2026 Anderson Gonzalez. All rights reserved.

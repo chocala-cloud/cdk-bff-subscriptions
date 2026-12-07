@@ -4,6 +4,7 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from urllib.parse import urlsplit
 
 from bff_subscriptions.web.common.util.usecase.clock import get_utc_now
 from bff_subscriptions.web.domain.model.login_state import LoginState
@@ -18,6 +19,8 @@ _DEFAULT_RETURN_TO = "/"
 class StartLoginUseCase(StartLoginPort):
     login_state_encryption_client: LoginStateEncryptionClient
     authorization_server_client: AuthorizationServerClient
+    redirect_uri: str
+    extra_redirect_uris: tuple[str, ...] = ()
     clock: Callable[[], datetime] = get_utc_now
 
     def handle(self, start_login_input_value: StartLoginInputValue) -> StartLoginOutputValue:
@@ -25,16 +28,23 @@ class StartLoginUseCase(StartLoginPort):
             state=secrets.token_urlsafe(32),
             code_verifier=secrets.token_urlsafe(64),
             return_to=_to_safe_return_to(start_login_input_value.return_to),
+            redirect_uri=self._choose_redirect_uri(start_login_input_value.forwarded_host_name),
             issued_at=self.clock(),
         )
         code_challenge = _build_code_challenge(login_state.code_verifier)
 
         authorization_url = self.authorization_server_client.build_authorization_url(
-            login_state.state, code_challenge, start_login_input_value.screen
+            login_state.state, code_challenge, start_login_input_value.screen, login_state.redirect_uri
         )
         encrypted_login_state = self.login_state_encryption_client.encrypt_login_state(login_state)
 
         return StartLoginOutputValue(authorization_url=authorization_url, encrypted_login_state=encrypted_login_state)
+
+    def _choose_redirect_uri(self, forwarded_host_name: str | None) -> str:
+        for redirect_uri in self.extra_redirect_uris:
+            if urlsplit(redirect_uri).hostname == forwarded_host_name:
+                return redirect_uri
+        return self.redirect_uri
 
 
 def _build_code_challenge(code_verifier: str) -> str:

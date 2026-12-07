@@ -7,8 +7,8 @@ from bff_subscriptions.web.domain.model.identity import Identity
 from bff_subscriptions.web.domain.model.login_state import LoginState
 from bff_subscriptions.web.domain.port.inbound.complete_login_port import CompleteLoginInputValue
 from bff_subscriptions.web.domain.usecase.complete_login_use_case import CompleteLoginUseCase
+from tests.support.factory.session import NOW
 from tests.support.web.stubs import (
-    NOW,
     AuthorizationServerClientStub,
     EncryptionClientStub,
     IdentityClientStub,
@@ -18,7 +18,9 @@ from tests.support.web.stubs import (
 
 pytestmark = pytest.mark.unit
 
-_LOGIN_STATE = LoginState(state="state-1", code_verifier="verifier-1", return_to="/invite/abc", issued_at=NOW)
+_LOGIN_STATE = LoginState(
+    state="state-1", code_verifier="verifier-1", return_to="/invite/abc", redirect_uri="https://localhost:3001/api/auth/callback", issued_at=NOW
+)
 
 
 def _encrypted(login_state: LoginState = _LOGIN_STATE) -> str:
@@ -43,7 +45,7 @@ def _use_case(
 
 
 def test_known_identity_opens_a_session_without_creating_one() -> None:
-    identity_client = IdentityClientStub(by_subject={"sub-ana": Identity("identity-ana", "person-ana")})
+    identity_client = IdentityClientStub(by_subject={"sub-ana": Identity("identity-ana", "person-ana", "ana@example.com")})
     repository = SessionRepositoryStub()
 
     completed = _use_case(identity_client=identity_client, repository=repository).handle(
@@ -68,6 +70,29 @@ def test_unknown_subject_creates_an_identity_without_a_person() -> None:
     assert [claims.subject for claims in identity_client.created] == ["sub-ana"]
 
 
+def test_known_identity_gets_the_email_of_the_id_token() -> None:
+    identity_client = IdentityClientStub(by_subject={"sub-ana": Identity("identity-ana", "person-ana", "ana@old.example")})
+    authorization_server_client = AuthorizationServerClientStub()
+
+    _use_case(identity_client=identity_client, authorization_server_client=authorization_server_client).handle(
+        CompleteLoginInputValue(code="code-1", state="state-1", encrypted_login_state=_encrypted())
+    )
+
+    assert authorization_server_client.claimed == ["id-token"]
+    assert identity_client.email_updates == [authorization_server_client.claims]
+
+
+def test_new_identity_is_created_with_the_email_and_not_updated_again() -> None:
+    identity_client = IdentityClientStub()
+    authorization_server_client = AuthorizationServerClientStub()
+
+    _use_case(identity_client=identity_client, authorization_server_client=authorization_server_client).handle(
+        CompleteLoginInputValue(code="code-1", state="state-1", encrypted_login_state=_encrypted())
+    )
+
+    assert (identity_client.created, identity_client.email_updates) == ([authorization_server_client.claims], [])
+
+
 def test_session_lasts_thirty_days_from_the_login() -> None:
     repository = SessionRepositoryStub()
 
@@ -77,14 +102,14 @@ def test_session_lasts_thirty_days_from_the_login() -> None:
     assert (session.expires_at, completed.max_age) == (NOW + timedelta(minutes=1, days=30), 2592000)
 
 
-def test_code_is_exchanged_with_the_verifier_from_the_cookie() -> None:
+def test_code_is_exchanged_with_the_verifier_and_the_redirect_uri_from_the_cookie() -> None:
     authorization_server_client = AuthorizationServerClientStub()
 
     _use_case(authorization_server_client=authorization_server_client).handle(
         CompleteLoginInputValue(code="code-1", state="state-1", encrypted_login_state=_encrypted())
     )
 
-    assert authorization_server_client.exchanged == [("code-1", "verifier-1")]
+    assert authorization_server_client.exchanged == [("code-1", "verifier-1", "https://localhost:3001/api/auth/callback")]
 
 
 def test_session_stores_the_refresh_token_encrypted() -> None:

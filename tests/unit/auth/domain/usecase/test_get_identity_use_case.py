@@ -2,7 +2,8 @@ import pytest
 
 from bff_subscriptions.auth.domain.port.inbound.get_identity_port import GetIdentityInputValue
 from bff_subscriptions.auth.domain.usecase.get_identity_use_case import GetIdentityUseCase
-from tests.support.auth.stubs import LEO, IdentityClientStub
+from tests.support.auth.stubs import IdentityClientStub
+from tests.support.factory.identity import LEO
 
 pytestmark = pytest.mark.unit
 

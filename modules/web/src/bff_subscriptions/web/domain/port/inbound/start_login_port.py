@@ -8,6 +8,7 @@ from bff_subscriptions.web.domain.model.login_screen import LoginScreen
 class StartLoginInputValue:
     return_to: str | None
     screen: LoginScreen
+    forwarded_host_name: str | None
 
 
 @dataclass(frozen=True, slots=True)

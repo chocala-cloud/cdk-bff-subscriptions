@@ -1,62 +1,47 @@
 import json
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime, timedelta
-from typing import cast
+from datetime import datetime
 
-from aws_lambda_powertools.utilities.typing import LambdaContext
-
-from bff_subscriptions.web.domain.model.errors import InternalServerError, LoginRejectedError, SessionNotFoundError
+from bff_subscriptions.web.domain.model.errors import (
+    IdentityNotFoundError,
+    InternalServerError,
+    LoginRejectedError,
+    OriginRejectedError,
+    SessionNotFoundError,
+)
 from bff_subscriptions.web.domain.model.identity import Identity, IdTokenClaims
 from bff_subscriptions.web.domain.model.login_screen import LoginScreen
 from bff_subscriptions.web.domain.model.login_state import LoginState
+from bff_subscriptions.web.domain.model.origin_verify import OriginCheck
 from bff_subscriptions.web.domain.model.session import Session
 from bff_subscriptions.web.domain.model.token import TokenSet
 from bff_subscriptions.web.domain.port.inbound.authorize_session_port import AuthorizeSessionInputValue, AuthorizeSessionPort
 from bff_subscriptions.web.domain.port.inbound.complete_login_port import CompleteLoginInputValue, CompleteLoginOutputValue, CompleteLoginPort
+from bff_subscriptions.web.domain.port.inbound.get_identity_port import GetIdentityInputValue, GetIdentityOutputValue, GetIdentityPort
 from bff_subscriptions.web.domain.port.inbound.get_session_port import GetSessionInputValue, GetSessionPort
 from bff_subscriptions.web.domain.port.inbound.logout_port import LogoutInputValue, LogoutPort
 from bff_subscriptions.web.domain.port.inbound.refresh_session_port import RefreshSessionInputValue, RefreshSessionOutputValue, RefreshSessionPort
 from bff_subscriptions.web.domain.port.inbound.start_login_port import StartLoginInputValue, StartLoginOutputValue, StartLoginPort
+from bff_subscriptions.web.domain.port.inbound.verify_origin_port import VerifyOriginInputValue, VerifyOriginPort
 from bff_subscriptions.web.domain.port.outbound.authorization_server_client import AuthorizationServerClient
 from bff_subscriptions.web.domain.port.outbound.encryption_client import EncryptionClient
 from bff_subscriptions.web.domain.port.outbound.identity_client import IdentityClient
 from bff_subscriptions.web.domain.port.outbound.login_state_encryption_client import LoginStateEncryptionClient
+from bff_subscriptions.web.domain.port.outbound.origin_secret_client import OriginSecretClient
 from bff_subscriptions.web.domain.port.outbound.session_repository import SessionRepository
-
-NOW = datetime(2026, 10, 28, 9, 0, tzinfo=UTC)
-
-
-def create_session(
-    *,
-    session_id: str | None = "session-1",
-    identity_id: str = "identity-ana",
-    person_id: str | None = "person-ana",
-    encrypted_refresh_token: str = "encrypted",  # noqa: S107  # a placeholder ciphertext, not a secret
-) -> Session:
-    return Session(
-        session_id=session_id,
-        identity_id=identity_id,
-        person_id=person_id,
-        encrypted_refresh_token=encrypted_refresh_token,
-        revalidated_at=NOW,
-        last_seen_at=NOW,
-        expires_at=NOW + timedelta(days=30),
-        created_at=NOW,
-        updated_at=NOW,
-    )
-
-
-SESSION = create_session()
+from tests.support.factory.session import SESSION
 
 
 class LoginStateEncryptionClientStub(LoginStateEncryptionClient):
     def encrypt_login_state(self, login_state: LoginState) -> str:
-        fields = [login_state.state, login_state.code_verifier, login_state.return_to, login_state.issued_at.isoformat()]
+        fields = [login_state.state, login_state.code_verifier, login_state.return_to, login_state.redirect_uri, login_state.issued_at.isoformat()]
         return f"login-state:{json.dumps(fields)}"
 
     def decrypt_login_state(self, encrypted: str) -> LoginState:
-        state, code_verifier, return_to, issued_at = json.loads(_decrypt(encrypted, "login-state"))
-        return LoginState(state=state, code_verifier=code_verifier, return_to=return_to, issued_at=datetime.fromisoformat(issued_at))
+        state, code_verifier, return_to, redirect_uri, issued_at = json.loads(_decrypt(encrypted, "login-state"))
+        return LoginState(
+            state=state, code_verifier=code_verifier, return_to=return_to, redirect_uri=redirect_uri, issued_at=datetime.fromisoformat(issued_at)
+        )
 
 
 class EncryptionClientStub(EncryptionClient):
@@ -106,21 +91,26 @@ class SessionRepositoryStub(SessionRepository):
 @dataclass
 class AuthorizationServerClientStub(AuthorizationServerClient):
     tokens: TokenSet = field(default_factory=lambda: TokenSet(id_token="id-token", refresh_token="refresh-token"))
-    claims: IdTokenClaims = field(default_factory=lambda: IdTokenClaims(subject="sub-ana", username="ana"))
+    claims: IdTokenClaims = field(
+        default_factory=lambda: IdTokenClaims(subject="sub-ana", username="ana", email="ana@example.com", email_verified=True)
+    )
     rejects: bool = False
     screens: list[LoginScreen] = field(default_factory=list)
-    exchanged: list[tuple[str, str]] = field(default_factory=list)
+    redirect_uris: list[str] = field(default_factory=list)
+    exchanged: list[tuple[str, str, str]] = field(default_factory=list)
     refreshed: list[str] = field(default_factory=list)
+    claimed: list[str] = field(default_factory=list)
 
-    def build_authorization_url(self, state: str, code_challenge: str, screen: LoginScreen) -> str:
+    def build_authorization_url(self, state: str, code_challenge: str, screen: LoginScreen, redirect_uri: str) -> str:
         self.screens.append(screen)
+        self.redirect_uris.append(redirect_uri)
         return f"https://auth.test/oauth2/authorize?state={state}&code_challenge={code_challenge}"
 
-    def build_logout_url(self) -> str:
-        return "https://auth.test/logout"
+    def build_logout_url(self, logout_uri: str) -> str:
+        return f"https://auth.test/logout?logout_uri={logout_uri}"
 
-    def exchange_code(self, code: str, code_verifier: str) -> TokenSet:
-        self.exchanged.append((code, code_verifier))
+    def exchange_code(self, code: str, code_verifier: str, redirect_uri: str) -> TokenSet:
+        self.exchanged.append((code, code_verifier, redirect_uri))
         if self.rejects:
             raise InternalServerError(code)
         return self.tokens
@@ -132,6 +122,7 @@ class AuthorizationServerClientStub(AuthorizationServerClient):
         return self.tokens
 
     def get_token_claims(self, id_token: str) -> IdTokenClaims:
+        self.claimed.append(id_token)
         return self.claims
 
 
@@ -139,6 +130,7 @@ class AuthorizationServerClientStub(AuthorizationServerClient):
 class IdentityClientStub(IdentityClient):
     by_subject: dict[str, Identity] = field(default_factory=dict)
     created: list[IdTokenClaims] = field(default_factory=list)
+    email_updates: list[IdTokenClaims] = field(default_factory=list)
 
     def find_by_subject(self, subject: str) -> Identity | None:
         return self.by_subject.get(subject)
@@ -148,7 +140,10 @@ class IdentityClientStub(IdentityClient):
 
     def create(self, claims: IdTokenClaims) -> Identity:
         self.created.append(claims)
-        return Identity(identity_id="identity-new", person_id=None)
+        return Identity(identity_id="identity-new", person_id=None, email=claims.email)
+
+    def update_email(self, claims: IdTokenClaims) -> None:
+        self.email_updates.append(claims)
 
 
 @dataclass
@@ -198,6 +193,18 @@ class GetSessionPortStub(GetSessionPort):
 
 
 @dataclass
+class GetIdentityPortStub(GetIdentityPort):
+    missing: bool = False
+    received: list[GetIdentityInputValue] = field(default_factory=list)
+
+    def handle(self, get_identity_input_value: GetIdentityInputValue) -> GetIdentityOutputValue:
+        self.received.append(get_identity_input_value)
+        if self.missing:
+            raise IdentityNotFoundError("no identity")
+        return GetIdentityOutputValue(identity_id="identity-ana", person_id="person-ana", email="ana@example.com")
+
+
+@dataclass
 class RefreshSessionPortStub(RefreshSessionPort):
     missing: bool = False
     received: list[RefreshSessionInputValue] = field(default_factory=list)
@@ -218,13 +225,24 @@ class LogoutPortStub(LogoutPort):
         return "https://auth.test/logout?client_id=client-1"
 
 
-@dataclass(frozen=True)
-class _LambdaContextStub:
-    function_name: str = "bff-subscriptions-authentication-login-function-development"
-    memory_limit_in_mb: int = 512
-    invoked_function_arn: str = "arn:aws:lambda:eu-west-1:111111111111:function:bff-subscriptions-authentication-login-function-development"
-    aws_request_id: str = "00000000-0000-0000-0000-000000000000"
+@dataclass
+class OriginSecretClientStub(OriginSecretClient):
+    secrets: tuple[str, ...] = ("origin-secret-current",)
+    reads: int = 0
+
+    def read_origin_secrets(self) -> tuple[str, ...]:
+        self.reads += 1
+        return self.secrets
 
 
-def create_lambda_context() -> LambdaContext:
-    return cast(LambdaContext, _LambdaContextStub())
+@dataclass
+class VerifyOriginPortStub(VerifyOriginPort):
+    check: OriginCheck = OriginCheck.VERIFIED
+    rejected: bool = False
+    received: list[VerifyOriginInputValue] = field(default_factory=list)
+
+    def handle(self, verify_origin_input_value: VerifyOriginInputValue) -> OriginCheck:
+        self.received.append(verify_origin_input_value)
+        if self.rejected:
+            raise OriginRejectedError(OriginCheck.MISMATCH)
+        return self.check

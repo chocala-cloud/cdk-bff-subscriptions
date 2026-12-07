@@ -4,15 +4,15 @@ import pytest
 
 from bff_subscriptions.web.domain.model.errors import SessionNotFoundError
 from bff_subscriptions.web.domain.model.identity import Identity
+from bff_subscriptions.web.domain.model.token import TokenSet
 from bff_subscriptions.web.domain.port.inbound.refresh_session_port import RefreshSessionInputValue
 from bff_subscriptions.web.domain.usecase.refresh_session_use_case import RefreshSessionUseCase
+from tests.support.factory.session import NOW, create_session
 from tests.support.web.stubs import (
-    NOW,
     AuthorizationServerClientStub,
     EncryptionClientStub,
     IdentityClientStub,
     SessionRepositoryStub,
-    create_session,
 )
 
 pytestmark = pytest.mark.unit
@@ -38,7 +38,7 @@ def _use_case(
         session_repository=repository,
         encryption_client=EncryptionClientStub(),
         authorization_server_client=authorization_server_client or AuthorizationServerClientStub(rejects=rejects),
-        identity_client=identity_client or IdentityClientStub(by_subject={"sub-ana": Identity("identity-ana", "person-ana")}),
+        identity_client=identity_client or IdentityClientStub(by_subject={"sub-ana": Identity("identity-ana", "person-ana", "ana@example.com")}),
         clock=lambda: NOW + elapsed,
     )
 
@@ -57,6 +57,18 @@ def test_refresh_asks_cognito_with_the_decrypted_refresh_token(repository: Sessi
     _use_case(repository, authorization_server_client=authorization_server_client).handle(RefreshSessionInputValue(session_id=_OLD_SESSION_ID))
 
     assert authorization_server_client.refreshed == ["refresh-1"]
+
+
+def test_refresh_writes_the_email_of_the_new_id_token(repository: SessionRepositoryStub) -> None:
+    authorization_server_client = AuthorizationServerClientStub(tokens=TokenSet(id_token="new-id-token", refresh_token="refresh-token"))
+    identity_client = IdentityClientStub(by_subject={"sub-ana": Identity("identity-ana", "person-ana", "ana@old.example")})
+
+    _use_case(repository, authorization_server_client=authorization_server_client, identity_client=identity_client).handle(
+        RefreshSessionInputValue(session_id=_OLD_SESSION_ID)
+    )
+
+    assert authorization_server_client.claimed == ["new-id-token"]
+    assert identity_client.email_updates == [authorization_server_client.claims]
 
 
 def test_rotated_session_stores_the_new_refresh_token_encrypted(repository: SessionRepositoryStub) -> None:
@@ -104,8 +116,10 @@ def test_expired_session_is_not_refreshed_and_left_to_the_ttl(repository: Sessio
     assert repository.sessions == {_OLD_SESSION_ID: expired}
 
 
-def test_session_of_a_vanished_identity_ends(repository: SessionRepositoryStub) -> None:
-    with pytest.raises(SessionNotFoundError):
-        _use_case(repository, identity_client=IdentityClientStub()).handle(RefreshSessionInputValue(session_id=_OLD_SESSION_ID))
+def test_session_of_a_vanished_identity_ends_without_an_email_write(repository: SessionRepositoryStub) -> None:
+    identity_client = IdentityClientStub()
 
-    assert repository.sessions == {}
+    with pytest.raises(SessionNotFoundError):
+        _use_case(repository, identity_client=identity_client).handle(RefreshSessionInputValue(session_id=_OLD_SESSION_ID))
+
+    assert (repository.sessions, identity_client.email_updates) == ({}, [])

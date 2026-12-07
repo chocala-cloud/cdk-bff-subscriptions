@@ -13,8 +13,8 @@ class GithubAccessStack(Stack):
         github = environment_config.github
 
         # The organisation puts immutable IDs in the subject: the plain
-        # repo:avila-labs-dev/cdk-bff-subscriptions form never matches a token
-        subject_prefix = "repo:avila-labs-dev@328672814/cdk-bff-subscriptions@1423753169"
+        # repo:chocala-cloud/cdk-bff-subscriptions form never matches a token
+        subject_prefix = "repo:chocala-cloud@328672814/cdk-bff-subscriptions@1423753169"
         bootstrap_role_prefix = f"arn:aws:iam::{self.account}:role/cdk-hnb659fds"
         bff_stacks_arn = f"arn:aws:cloudformation:*:{self.account}:stack/BffSubscriptions*-{environment_config.env_slug}/*"
 
@@ -29,6 +29,14 @@ class GithubAccessStack(Stack):
         if github.deploy_actor_id is not None:
             deploy_claims["token.actions.githubusercontent.com:actor_id"] = github.deploy_actor_id
 
+        deploy_subjects = []
+        if github.deploy_ref is not None:
+            deploy_subjects.append(f"{subject_prefix}:ref:{github.deploy_ref}")
+        if github.deploy_environment is not None:
+            deploy_subjects.append(f"{subject_prefix}:environment:{github.deploy_environment}")
+        # A single subject stays a string, as the deployed trust policies hold it
+        trusted_subjects = deploy_subjects[0] if len(deploy_subjects) == 1 else deploy_subjects
+
         Role(
             self,
             "DeployRole",
@@ -37,7 +45,7 @@ class GithubAccessStack(Stack):
                 github_provider,
                 conditions={
                     "StringEquals": deploy_claims,
-                    "StringLike": {"token.actions.githubusercontent.com:sub": f"{subject_prefix}:ref:{github.deploy_ref}"},
+                    "StringLike": {"token.actions.githubusercontent.com:sub": trusted_subjects},
                 },
             ),
             inline_policies={

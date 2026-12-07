@@ -1,0 +1,22 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "/eu-west-1_test/.well-known/jwks.json"
+  },
+  "response": {
+    "status": 200,
+    "jsonBody": {
+      "keys": [
+        {
+          "kty": "RSA",
+          "key_ops": ["verify"],
+          "n": "tiG3Wi4jNxApYJp9Ytu5qHDsa4NdaIOa8MH5yjaIGPODjGWL-Ah8cMxALYd_SbxUpqIiJsH04b6lMU53agQpUnNFTLZxVY4hK1w7izVbmxYMbokfVGz38adTuJIgiizLyBfPYQgQ69j1z42XdV0cESjsl7x256bpIpfuSN5agkaR3VZ4OMgrzuk7mrjjD3WMmxy18OVQgOWGFVgZcVAHlBDUuk0TArmIZeY4KNtDRZlDIDfLNi32GYrlvrcc3F19CxlhScg56tbQEtPsVypcyaS6w2QXvXTg9DXdP9Qio3uiEVWbqCRxFQkd9rYUYIJDVLPhHAKSP9RCnSV66VrmZQ",
+          "e": "AQAB",
+          "kid": "key-1",
+          "alg": "RS256",
+          "use": "sig"
+        }
+      ]
+    }
+  }
+}

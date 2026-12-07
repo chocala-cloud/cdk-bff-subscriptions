@@ -8,7 +8,7 @@ import pytest
 from aws_cdk.assertions import Match, Template
 
 from infra.config.environment import EnvironmentConfig
-from tests.support.factory.config import create_config
+from tests.support.factory.config import TEST_EXTRA_CALLBACK_URL, TEST_EXTRA_LOGOUT_URL, create_config
 from tests.support.stacks import create_stacks
 
 pytestmark = pytest.mark.infra
@@ -21,6 +21,9 @@ _TAG_LIST = [
 _TAG_MAP = {"Environment": "DEVELOPMENT", "ManagedBy": "cdk", "Project": "cdk-bff-subscriptions"}
 _AUTHENTICATION = "bff-subscriptions-authentication-function-development"
 _AUTHORIZATION = "bff-subscriptions-authorization-session-function-development"
+_AUTHORIZATION_ORIGIN = "bff-subscriptions-authorization-origin-function-development"
+_ORIGIN_VERIFY_MODE = "/avila-labs/development/cdk-platform-infra/waf/origin-verify-mode"
+_ORIGIN_VERIFY_SECRET_NAME = "/avila-labs/development/cdk-platform-infra/waf/origin-verify-secret-name"  # noqa: S105  # an SSM path, not a secret
 _XRAY = {"Action": ["xray:PutTelemetryRecords", "xray:PutTraceSegments"], "Effect": "Allow", "Resource": "*"}
 _ROUTES = {
     "GET /auth/login": "/auth/login",
@@ -28,6 +31,7 @@ _ROUTES = {
     "GET /auth/session": "/auth/session",
     "POST /auth/refresh": "/auth/refresh",
     "POST /auth/logout": "/auth/logout",
+    "GET /v1/identities/me": "/v1/identities/me",
 }
 
 
@@ -45,6 +49,10 @@ _IDENTITIES_BY_IDENTITY_ID = {"Fn::Join": ["", [_IDENTITIES_TABLE_ARN, "/index/b
 _COGNITO_CLIENT_ID = _output("BffSubscriptionsData-development", "PublishOutputRefBffSubscriptionsUserPoolClientE0AE49ADD5B47D3F")
 _CLIENT_SECRET_ARN = _output("BffSubscriptionsData-development", "PublishOutputRefBffSubscriptionsCognitoClientSecret95646593681221CE")
 _AUTHENTICATION_FUNCTION_ARN = {"Fn::GetAtt": ["AuthenticationFunction0FEDB908", "Arn"]}
+_WHEN_ENFORCED = (
+    {"Fn::If": ["OriginVerifyEnforced", "CUSTOM", "NONE"]},
+    {"Fn::If": ["OriginVerifyEnforced", {"Ref": "OriginAuthorizer9E0AE77B"}, {"Ref": "AWS::NoValue"}]},
+)
 
 
 def _synth(config: EnvironmentConfig, code_path: Path) -> Template:
@@ -69,6 +77,16 @@ def _allow(action: str | list[str], resource: Mapping[str, Any] | list[Mapping[s
     return {"Action": action, "Effect": "Allow", "Resource": resource}
 
 
+def _authorizer(template: Template, name: str) -> Mapping[str, Any]:
+    authorizers = template.find_resources("AWS::ApiGatewayV2::Authorizer", {"Properties": {"Name": name}})
+    assert len(authorizers) == 1, f"expected exactly one authorizer named {name}"
+    return next(iter(authorizers.values()))
+
+
+def _origin_secret_arn(template: Template) -> dict[str, Any]:
+    return {"Fn::Join": ["", ["arn:aws:secretsmanager:eu-west-1:111111111111:secret:", _ssm(template, _ORIGIN_VERIFY_SECRET_NAME), "-??????"]]}
+
+
 def _parameters(template: Template) -> dict[str, Any]:
     return {resource["Properties"]["Name"]: resource["Properties"]["Value"] for resource in template.find_resources("AWS::SSM::Parameter").values()}
 
@@ -89,18 +107,18 @@ def prod(tmp_path: Path) -> Template:
     return _synth(create_config(env="PRODUCTION"), tmp_path)
 
 
-def test_owns_the_functions_the_authorizer_the_authentication_routes_and_their_alarms_but_no_api_or_stage(dev: Template) -> None:
+def test_owns_the_functions_the_authorizers_the_authentication_routes_and_their_alarms_but_no_api_or_stage(dev: Template) -> None:
     dev.resource_count_is("AWS::ApiGatewayV2::Api", 0)
     dev.resource_count_is("AWS::ApiGatewayV2::Stage", 0)
-    dev.resource_count_is("AWS::ApiGatewayV2::Authorizer", 1)
-    dev.resource_count_is("AWS::ApiGatewayV2::Route", 5)
+    dev.resource_count_is("AWS::ApiGatewayV2::Authorizer", 2)
+    dev.resource_count_is("AWS::ApiGatewayV2::Route", 6)
     dev.resource_count_is("AWS::ApiGatewayV2::Integration", 1)
-    dev.resource_count_is("AWS::Lambda::Permission", 6)
+    dev.resource_count_is("AWS::Lambda::Permission", 8)
     dev.resource_count_is("AWS::SSM::Parameter", 1)
-    dev.resource_count_is("AWS::Lambda::Function", 2)
-    dev.resource_count_is("AWS::IAM::Role", 2)
-    dev.resource_count_is("AWS::IAM::Policy", 2)
-    dev.resource_count_is("AWS::Logs::LogGroup", 2)
+    dev.resource_count_is("AWS::Lambda::Function", 3)
+    dev.resource_count_is("AWS::IAM::Role", 3)
+    dev.resource_count_is("AWS::IAM::Policy", 3)
+    dev.resource_count_is("AWS::Logs::LogGroup", 3)
     dev.resource_count_is("AWS::SNS::Topic", 1)
     dev.resource_count_is("AWS::CloudWatch::Alarm", 3)
 
@@ -115,10 +133,12 @@ def test_production_publishes_its_own_parameters(prod: Template) -> None:
     assert set(_parameters(prod)) == {"/avila-labs/production/cdk-bff-subscriptions/web-api/session-authorizer-id"}
 
 
-def test_session_authorizer_is_a_simple_lambda_authorizer_cached_per_cookie(dev: Template) -> None:
-    (authorizer,) = dev.find_resources("AWS::ApiGatewayV2::Authorizer").values()
+def test_origin_verify_is_enforced_only_when_the_platform_says_enforce(dev: Template) -> None:
+    assert dev.to_json()["Conditions"] == {"OriginVerifyEnforced": {"Fn::Equals": [_ssm(dev, _ORIGIN_VERIFY_MODE), "enforce"]}}
 
-    assert authorizer["Properties"] == {
+
+def test_session_authorizer_is_a_simple_lambda_authorizer_cached_per_cookie_and_per_origin_header_when_enforced(dev: Template) -> None:
+    assert _authorizer(dev, "session")["Properties"] == {
         "ApiId": _HTTP_API_ID,
         "Name": "session",
         "AuthorizerType": "REQUEST",
@@ -133,10 +153,56 @@ def test_session_authorizer_is_a_simple_lambda_authorizer_cached_per_cookie(dev:
                 ],
             ]
         },
-        "IdentitySource": ["$request.header.cookie"],
+        "IdentitySource": {
+            "Fn::If": [
+                "OriginVerifyEnforced",
+                ["$request.header.cookie", "$request.header.x-amzn-waf-origin-verify"],
+                ["$request.header.cookie"],
+            ]
+        },
         "EnableSimpleResponses": True,
         "AuthorizerResultTtlInSeconds": 300,
     }
+
+
+def test_origin_authorizer_is_a_simple_lambda_authorizer_cached_per_origin_header(dev: Template) -> None:
+    assert _authorizer(dev, "origin")["Properties"] == {
+        "ApiId": _HTTP_API_ID,
+        "Name": "origin",
+        "AuthorizerType": "REQUEST",
+        "AuthorizerPayloadFormatVersion": "2.0",
+        "AuthorizerUri": {
+            "Fn::Join": [
+                "",
+                [
+                    "arn:aws:apigateway:eu-west-1:lambda:path/2015-03-31/functions/",
+                    {"Fn::GetAtt": ["AuthorizationOriginFunction624013ED", "Arn"]},
+                    "/invocations",
+                ],
+            ]
+        },
+        "IdentitySource": ["$request.header.x-amzn-waf-origin-verify"],
+        "EnableSimpleResponses": True,
+        "AuthorizerResultTtlInSeconds": 300,
+    }
+
+
+def test_only_the_origin_authorizer_of_the_api_can_invoke_the_origin_function(dev: Template) -> None:
+    function = {"Fn::GetAtt": ["AuthorizationOriginFunction624013ED", "Arn"]}
+    permissions = [permission["Properties"] for permission in dev.find_resources("AWS::Lambda::Permission").values()]
+
+    invokers = [permission for permission in permissions if permission["FunctionName"] == function]
+
+    assert invokers == [
+        {
+            "Action": "lambda:InvokeFunction",
+            "FunctionName": function,
+            "Principal": "apigateway.amazonaws.com",
+            "SourceArn": {
+                "Fn::Join": ["", ["arn:aws:execute-api:eu-west-1:111111111111:", _HTTP_API_ID, "/authorizers/", {"Ref": "OriginAuthorizer9E0AE77B"}]]
+            },
+        }
+    ]
 
 
 def test_only_the_session_authorizer_of_the_api_can_invoke_the_authorizer_function(dev: Template) -> None:
@@ -160,15 +226,20 @@ def test_only_the_session_authorizer_of_the_api_can_invoke_the_authorizer_functi
     ]
 
 
-def test_routes_are_exactly_the_open_authentication_routes_of_the_bff_api(dev: Template) -> None:
+def test_authentication_routes_need_the_origin_authorizer_only_when_enforced_and_the_identity_route_the_session_one(
+    dev: Template,
+) -> None:
     routes = [route["Properties"] for route in dev.find_resources("AWS::ApiGatewayV2::Route").values()]
 
-    assert sorted((route["RouteKey"], route["AuthorizationType"], route["ApiId"] == _HTTP_API_ID) for route in routes) == [
-        ("GET /auth/callback", "NONE", True),
-        ("GET /auth/login", "NONE", True),
-        ("GET /auth/session", "NONE", True),
-        ("POST /auth/logout", "NONE", True),
-        ("POST /auth/refresh", "NONE", True),
+    authorizations = [(route["RouteKey"], route["AuthorizationType"], route.get("AuthorizerId"), route["ApiId"] == _HTTP_API_ID) for route in routes]
+
+    assert sorted(authorizations, key=lambda authorization: authorization[0]) == [
+        ("GET /auth/callback", *_WHEN_ENFORCED, True),
+        ("GET /auth/login", *_WHEN_ENFORCED, True),
+        ("GET /auth/session", *_WHEN_ENFORCED, True),
+        ("GET /v1/identities/me", "CUSTOM", {"Ref": "SessionAuthorizer15127555"}, True),
+        ("POST /auth/logout", *_WHEN_ENFORCED, True),
+        ("POST /auth/refresh", *_WHEN_ENFORCED, True),
     ]
 
 
@@ -191,7 +262,7 @@ def test_route_targets_the_shared_integration(dev: Template, route_key: str) -> 
     assert route["Properties"]["Target"] == {"Fn::Join": ["", ["integrations/", {"Ref": integration_id}]]}
 
 
-def test_api_may_invoke_the_authentication_function_only_on_the_five_paths(dev: Template) -> None:
+def test_api_may_invoke_the_authentication_function_only_on_the_six_paths(dev: Template) -> None:
     permissions = [permission["Properties"] for permission in dev.find_resources("AWS::Lambda::Permission").values()]
 
     invokers = [permission for permission in permissions if permission["FunctionName"] == _AUTHENTICATION_FUNCTION_ARN]
@@ -231,7 +302,19 @@ def test_authorizer_function_runs_the_artifact_on_python_314_arm64_within_the_ap
     assert properties["LoggingConfig"] == {"LogFormat": "JSON", "LogGroup": {"Ref": "AuthorizationLambdaLogGroupA5EAC65C"}}
 
 
-@pytest.mark.parametrize("area", ["authentication", "authorization"])
+def test_origin_function_runs_the_artifact_on_python_314_arm64_within_the_api_gateway_limit(dev: Template) -> None:
+    properties = _function(dev, _AUTHORIZATION_ORIGIN)["Properties"]
+
+    assert (properties["Handler"], properties["Runtime"], properties["Architectures"]) == (
+        "bff_subscriptions.web.lambdas.origin_authorizer_function.handler",
+        "python3.14",
+        ["arm64"],
+    )
+    assert (properties["MemorySize"], properties["Timeout"]) == (1769, 10)
+    assert properties["LoggingConfig"] == {"LogFormat": "JSON", "LogGroup": {"Ref": "AuthorizationOriginLambdaLogGroupD9E1A7D4"}}
+
+
+@pytest.mark.parametrize("area", ["authentication", "authorization", "authorization-origin"])
 def test_lambda_log_group_keeps_a_month_and_goes_with_the_stack(dev: Template, area: str) -> None:
     dev.has_resource(
         "AWS::Logs::LogGroup",
@@ -245,7 +328,7 @@ def test_lambda_log_group_keeps_a_month_and_goes_with_the_stack(dev: Template, a
     )
 
 
-def test_authentication_function_gets_exactly_the_environment_of_its_five_routes(dev: Template) -> None:
+def test_authentication_function_gets_exactly_the_environment_of_its_six_routes(dev: Template) -> None:
     zone_name = _ssm(dev, "/avila-labs/development/cdk-platform-infra/dns/zone-name")
 
     environment = _function(dev, _AUTHENTICATION)["Properties"]["Environment"]["Variables"]
@@ -261,58 +344,88 @@ def test_authentication_function_gets_exactly_the_environment_of_its_five_routes
         "COGNITO_CLIENT_SECRET_ARN": _CLIENT_SECRET_ARN,
         "COGNITO_REDIRECT_URI": {"Fn::Join": ["", ["https://app.", zone_name, "/api/auth/callback"]]},
         "COGNITO_LOGOUT_URI": {"Fn::Join": ["", ["https://", zone_name]]},
+        "COGNITO_EXTRA_REDIRECT_URIS": "",
+        "COGNITO_EXTRA_LOGOUT_URIS": "",
         "IDENTITIES_TABLE_ARN": _IDENTITIES_TABLE_ARN,
         "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authentication",
     }
 
 
-def test_authorizer_function_gets_exactly_its_environment(dev: Template) -> None:
-    zone_name = _ssm(dev, "/avila-labs/development/cdk-platform-infra/dns/zone-name")
+def test_authentication_function_gets_the_extra_urls_joined_by_commas(tmp_path: Path) -> None:
+    config = create_config(
+        extra_callback_urls=(TEST_EXTRA_CALLBACK_URL, "https://preview.test/api/auth/callback"),
+        extra_logout_urls=(TEST_EXTRA_LOGOUT_URL, "https://preview.test"),
+    )
 
+    environment = _function(_synth(config, tmp_path), _AUTHENTICATION)["Properties"]["Environment"]["Variables"]
+
+    assert (environment["COGNITO_EXTRA_REDIRECT_URIS"], environment["COGNITO_EXTRA_LOGOUT_URIS"]) == (
+        "https://localhost:3001/api/auth/callback,https://preview.test/api/auth/callback",
+        "http://localhost:3000,https://preview.test",
+    )
+
+
+def test_authorizer_function_gets_exactly_its_environment(dev: Template) -> None:
     environment = _function(dev, _AUTHORIZATION)["Properties"]["Environment"]["Variables"]
 
     assert environment == {
         "SESSIONS_TABLE_NAME": _SESSIONS_TABLE_NAME,
         "SESSION_KEY_ARN": _SESSION_KEY_ARN,
         "COGNITO_DOMAIN": _ssm(dev, "/avila-labs/development/cdk-platform-infra/cognito/domain"),
+        "COGNITO_ISSUER_URL": _ssm(dev, "/avila-labs/development/cdk-platform-infra/cognito/issuer-url"),
         "COGNITO_USER_POOL_ID": _ssm(dev, "/avila-labs/development/cdk-platform-infra/cognito/user-pool-id"),
         "COGNITO_CLIENT_ID": _COGNITO_CLIENT_ID,
         "COGNITO_CLIENT_SECRET_ARN": _CLIENT_SECRET_ARN,
-        "COGNITO_REDIRECT_URI": {"Fn::Join": ["", ["https://app.", zone_name, "/api/auth/callback"]]},
         "IDENTITIES_TABLE_ARN": _IDENTITIES_TABLE_ARN,
+        "ORIGIN_VERIFY_MODE": _ssm(dev, _ORIGIN_VERIFY_MODE),
+        "ORIGIN_VERIFY_SECRET_NAME": _ssm(dev, _ORIGIN_VERIFY_SECRET_NAME),
         "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authorization",
     }
 
 
-def test_authorizer_function_can_revalidate_and_rewrite_sessions_and_nothing_else(dev: Template) -> None:
+def test_origin_function_gets_exactly_its_environment(dev: Template) -> None:
+    assert _function(dev, _AUTHORIZATION_ORIGIN)["Properties"]["Environment"]["Variables"] == {
+        "ORIGIN_VERIFY_MODE": _ssm(dev, _ORIGIN_VERIFY_MODE),
+        "ORIGIN_VERIFY_SECRET_NAME": _ssm(dev, _ORIGIN_VERIFY_SECRET_NAME),
+        "POWERTOOLS_SERVICE_NAME": "bff-subscriptions-authorization",
+    }
+
+
+def test_authorizer_function_can_revalidate_rewrite_sessions_update_identities_and_read_the_origin_secret_and_nothing_else(dev: Template) -> None:
     assert _statements(dev, _AUTHORIZATION) == [
         _XRAY,
         _allow("kms:Decrypt", _SESSION_KEY_ARN),
         _allow(["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem"], _SESSIONS_TABLE_ARN),
         _allow(["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"], _CLIENT_SECRET_ARN),
+        _allow("dynamodb:UpdateItem", _IDENTITIES_TABLE_ARN),
         _allow("dynamodb:Query", _IDENTITIES_BY_IDENTITY_ID),
+        _allow("secretsmanager:GetSecretValue", _origin_secret_arn(dev)),
     ]
 
 
-def test_authentication_function_can_do_exactly_its_five_use_cases_on_their_resources(dev: Template) -> None:
+def test_origin_function_can_only_read_the_origin_secret(dev: Template) -> None:
+    assert _statements(dev, _AUTHORIZATION_ORIGIN) == [_XRAY, _allow("secretsmanager:GetSecretValue", _origin_secret_arn(dev))]
+
+
+def test_authentication_function_can_do_exactly_its_six_use_cases_on_their_resources(dev: Template) -> None:
     assert _statements(dev, _AUTHENTICATION) == [
         _XRAY,
         _allow(["secretsmanager:DescribeSecret", "secretsmanager:GetSecretValue"], [_CLIENT_SECRET_ARN, _LOGIN_STATE_SECRET_ARN]),
         _allow(["kms:Decrypt", "kms:Encrypt"], _SESSION_KEY_ARN),
         _allow(["dynamodb:DeleteItem", "dynamodb:GetItem", "dynamodb:PutItem"], _SESSIONS_TABLE_ARN),
-        _allow(["dynamodb:GetItem", "dynamodb:PutItem"], _IDENTITIES_TABLE_ARN),
+        _allow(["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"], _IDENTITIES_TABLE_ARN),
         _allow("dynamodb:Query", _IDENTITIES_BY_IDENTITY_ID),
     ]
 
 
 def test_no_statement_grants_a_wildcard(dev: Template) -> None:
-    statements = _statements(dev, _AUTHENTICATION) + _statements(dev, _AUTHORIZATION)
+    statements = _statements(dev, _AUTHENTICATION) + _statements(dev, _AUTHORIZATION) + _statements(dev, _AUTHORIZATION_ORIGIN)
     assert statements, "no statement found: the wildcard check would be vacuous"
 
     wildcards = [statement for statement in statements if "*" in json.dumps(statement["Action"]) or "*" in json.dumps(statement["Resource"])]
 
     # X-Ray has no resource-level permissions: its two actions are the only wildcard allowed, once per function
-    assert wildcards == [_XRAY] * 2
+    assert wildcards == [_XRAY] * 3
 
 
 def test_every_function_is_traced(dev: Template) -> None:
@@ -401,6 +514,8 @@ def test_production_reads_only_production_parameters(prod: Template) -> None:
         "/avila-labs/production/cdk-platform-infra/cognito/issuer-url",
         "/avila-labs/production/cdk-platform-infra/cognito/user-pool-id",
         "/avila-labs/production/cdk-platform-infra/dns/zone-name",
+        "/avila-labs/production/cdk-platform-infra/waf/origin-verify-mode",
+        "/avila-labs/production/cdk-platform-infra/waf/origin-verify-secret-name",
     }
 
 
@@ -433,6 +548,8 @@ def test_logical_ids_never_change(dev: Template) -> None:
         "AuthenticationFunction0FEDB908",
         "AuthenticationFunctionServiceRoleD35B6451",
         "AuthenticationFunctionServiceRoleDefaultPolicyF1F5216B",
+        "AuthenticationIdentityRouteAuthenticationIntegrationPermission27C7CB08",
+        "AuthenticationIdentityRouteC8CE24F0",
         "AuthenticationLambdaLogGroup19222ECD",
         "AuthenticationLoginRoute6CA7E413",
         "AuthenticationLoginRouteAuthenticationIntegration804C9B07",
@@ -444,12 +561,18 @@ def test_logical_ids_never_change(dev: Template) -> None:
         "AuthenticationSessionRoute3FC45FD7",
         "AuthenticationSessionRouteAuthenticationIntegrationPermission9E13B95E",
         "AuthorizationLambdaLogGroupA5EAC65C",
+        "AuthorizationOriginFunction624013ED",
+        "AuthorizationOriginFunctionOriginAuthorizerInvokePermissionDC32FE39",
+        "AuthorizationOriginFunctionServiceRoleDB43CFEE",
+        "AuthorizationOriginFunctionServiceRoleDefaultPolicy541BFA81",
+        "AuthorizationOriginLambdaLogGroupD9E1A7D4",
         "AuthorizationSessionFunction2E99C15E",
         "AuthorizationSessionFunctionServiceRoleA18AED51",
         "AuthorizationSessionFunctionServiceRoleDefaultPolicy0E788722",
         "AuthorizationSessionFunctionSessionAuthorizerInvokePermissionD4C58886",
         "LambdaErrorAlarm646BFA4C",
         "LambdaThrottleAlarmA29C5C15",
+        "OriginAuthorizer9E0AE77B",
         "SessionAuthorizer15127555",
         "SessionAuthorizerIdParameter0B5369CA",
     }

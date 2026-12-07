@@ -5,6 +5,7 @@ from bff_subscriptions.auth.adapter.inbound.internal.identity_internal_client im
     IdentityInternalClient,
     IdentityInternalClientError,
     IdentityResponse,
+    UpdateIdentityEmailRequest,
 )
 from bff_subscriptions.web.domain.model.errors import InternalServerError
 from bff_subscriptions.web.domain.model.identity import Identity, IdTokenClaims
@@ -25,11 +26,21 @@ class InternalIdentityClient(IdentityClient):
 
     def create(self, claims: IdTokenClaims) -> Identity:
         try:
-            response = self.identity_internal_client.create(CreateIdentityRequest(subject=claims.subject, username=claims.username))
+            response = self.identity_internal_client.create(
+                CreateIdentityRequest(subject=claims.subject, username=claims.username, email=claims.email, email_verified=claims.email_verified)
+            )
         except IdentityInternalClientError as error:
             raise InternalServerError(str(error)) from error
         return _to_identity(response)
 
+    def update_email(self, claims: IdTokenClaims) -> None:
+        try:
+            self.identity_internal_client.update_email(
+                UpdateIdentityEmailRequest(subject=claims.subject, email=claims.email, email_verified=claims.email_verified)
+            )
+        except IdentityInternalClientError as error:
+            raise InternalServerError(str(error)) from error
+
 
 def _to_identity(response: IdentityResponse) -> Identity:
-    return Identity(identity_id=response.identity_id, person_id=response.person_id)
+    return Identity(identity_id=response.identity_id, person_id=response.person_id, email=response.email)

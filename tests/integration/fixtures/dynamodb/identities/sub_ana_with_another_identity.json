@@ -1,0 +1,12 @@
+[
+  {
+    "providerSubject": "cognito#eu-west-1_test#sub-ana",
+    "identityId": "01KAB2C3D4E5F6G7H8J9K0M1N2",
+    "personId": "01KAB2C3D4BJSWVF2XN63Z44G7",
+    "username": "ana",
+    "email": "ana@example.com",
+    "emailVerified": true,
+    "status": "active",
+    "createdAt": "2026-11-20T10:30:00.000Z"
+  }
+]

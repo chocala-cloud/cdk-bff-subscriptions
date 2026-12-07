@@ -22,4 +22,4 @@ paths:
 - For every stack or config module you touch, its tests cover the behaviour you changed.
 - If a touched module has no test for the changed behaviour, add it.
 - Surviving mutants in a touched module are killed with a test or justified in the PR
-  (`generate-infra-tests` § Mutation testing).
+  (`testing-strategy.md` § Mutation).

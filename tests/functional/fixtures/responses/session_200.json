@@ -1,0 +1,14 @@
+{
+  "statusCode": 200,
+  "body": {
+    "identityId": "<ulid>",
+    "personId": "<ulid>",
+    "expiresAt": "<timestamp>"
+  },
+  "isBase64Encoded": false,
+  "headers": {
+    "Cache-Control": "private, no-store",
+    "Content-Type": "application/json"
+  },
+  "cookies": []
+}

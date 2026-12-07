@@ -2,7 +2,8 @@ import pytest
 
 from bff_subscriptions.auth.domain.port.inbound.find_identity_by_subject_port import FindIdentityBySubjectInputValue
 from bff_subscriptions.auth.domain.usecase.find_identity_by_subject_use_case import FindIdentityBySubjectUseCase
-from tests.support.auth.stubs import ANA, IdentityClientStub
+from tests.support.auth.stubs import IdentityClientStub
+from tests.support.factory.identity import ANA
 
 pytestmark = pytest.mark.unit
 

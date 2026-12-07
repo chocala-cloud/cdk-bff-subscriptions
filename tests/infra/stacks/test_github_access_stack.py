@@ -12,7 +12,7 @@ from tests.support.factory.config import TEST_ACCOUNT, TEST_DEPLOY_ACTOR_ID, cre
 
 pytestmark = pytest.mark.infra
 
-_SUBJECT_PREFIX = "repo:avila-labs-dev@328672814/cdk-bff-subscriptions@1423753169"
+_SUBJECT_PREFIX = "repo:chocala-cloud@328672814/cdk-bff-subscriptions@1423753169"
 _PROVIDER_ARN = f"arn:aws:iam::{TEST_ACCOUNT}:oidc-provider/token.actions.githubusercontent.com"
 _AUD = "token.actions.githubusercontent.com:aud"
 _SUB = "token.actions.githubusercontent.com:sub"
@@ -60,7 +60,22 @@ def dev() -> Template:
 
 @pytest.fixture
 def prod() -> Template:
-    return _synth(create_config(env="PRODUCTION", github=create_github(deploy_ref="refs/tags/v*", deploy_actor_id=TEST_DEPLOY_ACTOR_ID)))
+    return _synth(
+        create_config(
+            env="PRODUCTION",
+            github=create_github(deploy_ref=None, deploy_environment="production", deploy_actor_id=TEST_DEPLOY_ACTOR_ID),
+        )
+    )
+
+
+@pytest.fixture
+def tag_and_environment() -> Template:
+    return _synth(
+        create_config(
+            env="PRODUCTION",
+            github=create_github(deploy_ref="refs/tags/v*", deploy_environment="production", deploy_actor_id=TEST_DEPLOY_ACTOR_ID),
+        )
+    )
 
 
 def test_oidc_provider_is_imported_not_created(dev: Template) -> None:
@@ -85,10 +100,22 @@ def test_deploy_role_trusts_only_main_in_development(dev: Template) -> None:
     }
 
 
-def test_deploy_role_in_production_trusts_only_the_owner_tags(prod: Template) -> None:
+def test_deploy_role_with_a_ref_and_an_environment_trusts_both_subjects(tag_and_environment: Template) -> None:
+    assert _trust(tag_and_environment, _DEPLOY_ROLE)["Condition"] == {
+        "StringEquals": {_AUD: "sts.amazonaws.com", _ACTOR_ID: "1234567"},
+        "StringLike": {
+            _SUB: [
+                f"{_SUBJECT_PREFIX}:ref:refs/tags/v*",
+                f"{_SUBJECT_PREFIX}:environment:production",
+            ]
+        },
+    }
+
+
+def test_deploy_role_in_production_trusts_only_the_owner_runs_in_the_environment(prod: Template) -> None:
     assert _trust(prod, _DEPLOY_ROLE)["Condition"] == {
         "StringEquals": {_AUD: "sts.amazonaws.com", _ACTOR_ID: "1234567"},
-        "StringLike": {_SUB: f"{_SUBJECT_PREFIX}:ref:refs/tags/v*"},
+        "StringLike": {_SUB: f"{_SUBJECT_PREFIX}:environment:production"},
     }
 
 

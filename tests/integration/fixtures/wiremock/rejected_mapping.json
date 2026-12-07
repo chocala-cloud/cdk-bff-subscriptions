@@ -1,0 +1,9 @@
+{
+  "request": {
+    "method": "NOT-A-METHOD",
+    "url": "/"
+  },
+  "response": {
+    "status": "not-a-status"
+  }
+}
