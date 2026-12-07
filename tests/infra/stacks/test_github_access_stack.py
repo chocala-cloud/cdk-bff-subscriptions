@@ -63,17 +63,17 @@ def prod() -> Template:
     return _synth(
         create_config(
             env="PRODUCTION",
-            github=create_github(deploy_ref="refs/tags/v*", deploy_environment="production", deploy_actor_id=TEST_DEPLOY_ACTOR_ID),
+            github=create_github(deploy_ref=None, deploy_environment="production", deploy_actor_id=TEST_DEPLOY_ACTOR_ID),
         )
     )
 
 
 @pytest.fixture
-def prod_environment_only() -> Template:
+def tag_and_environment() -> Template:
     return _synth(
         create_config(
             env="PRODUCTION",
-            github=create_github(deploy_ref=None, deploy_environment="production", deploy_actor_id=TEST_DEPLOY_ACTOR_ID),
+            github=create_github(deploy_ref="refs/tags/v*", deploy_environment="production", deploy_actor_id=TEST_DEPLOY_ACTOR_ID),
         )
     )
 
@@ -100,8 +100,8 @@ def test_deploy_role_trusts_only_main_in_development(dev: Template) -> None:
     }
 
 
-def test_deploy_role_in_production_trusts_the_owner_tags_and_the_production_environment(prod: Template) -> None:
-    assert _trust(prod, _DEPLOY_ROLE)["Condition"] == {
+def test_deploy_role_with_a_ref_and_an_environment_trusts_both_subjects(tag_and_environment: Template) -> None:
+    assert _trust(tag_and_environment, _DEPLOY_ROLE)["Condition"] == {
         "StringEquals": {_AUD: "sts.amazonaws.com", _ACTOR_ID: "1234567"},
         "StringLike": {
             _SUB: [
@@ -112,8 +112,8 @@ def test_deploy_role_in_production_trusts_the_owner_tags_and_the_production_envi
     }
 
 
-def test_deploy_role_without_a_ref_trusts_only_the_owner_runs_in_the_environment(prod_environment_only: Template) -> None:
-    assert _trust(prod_environment_only, _DEPLOY_ROLE)["Condition"] == {
+def test_deploy_role_in_production_trusts_only_the_owner_runs_in_the_environment(prod: Template) -> None:
+    assert _trust(prod, _DEPLOY_ROLE)["Condition"] == {
         "StringEquals": {_AUD: "sts.amazonaws.com", _ACTOR_ID: "1234567"},
         "StringLike": {_SUB: f"{_SUBJECT_PREFIX}:environment:production"},
     }

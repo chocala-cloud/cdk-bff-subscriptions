@@ -10,9 +10,12 @@ paths:
   secrets.
 - Only the production deploy job declares an environment, `environment: production`: it waits for the
   owner's approval and accepts only `v*.*.*` tags. GitHub then puts `environment:production` in the OIDC
-  subject instead of `ref:…`, and no role trusts any other environment, so no other job declares one. The
-  gates: dev deploys from `main`, prod from a `v*.*.*` tag pushed by the owner and approved in
-  `production`, pull requests only read templates.
+  subject instead of `ref:…`, so the production role trusts that subject and the owner's actor ID, never
+  a ref. The tag check lives in GitHub: the environment's `v*.*.*` tag policy and the `release-tags`
+  ruleset. _Prevent self-review_ stays off, because the owner both pushes the tag and approves it. No
+  role trusts any other environment, so no other job declares one. The gates: dev deploys from `main`,
+  prod from a `v*.*.*` tag pushed by the owner and approved in `production`, pull requests only read
+  templates.
 - Least privilege: at most `contents: read` at workflow level; `id-token: write` only on the job that
   assumes a role.
 - Every `uses:` pinned to a full commit SHA with the version as a comment

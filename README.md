@@ -112,9 +112,9 @@ GitHub Actions deploys the `BffSubscriptions*` stacks:
 
 - **Credentials.** The workflows assume the roles in `GithubAccessBffSubscriptions-<env-slug>` through
   GitHub OIDC; no AWS key is stored anywhere. The production deploy waits for the owner's approval in the
-  GitHub environment `production`, and its role trusts only runs the owner started. People use the AWS
-  SSO profiles `avila-labs-dev` and `avila-labs-prod` with `make diff-dev`, `make deploy-dev` and their
-  production twins.
+  GitHub environment `production`, and its role trusts only the owner's runs in that environment. People
+  use the AWS SSO profiles `avila-labs-dev` and `avila-labs-prod` with `make diff-dev`, `make deploy-dev`
+  and their production twins.
 - **Destructive changes** (a replacement or a deletion) fail in CI on purpose
   (`--require-approval destructive`) and are deployed from a workstation.
 - **The access stacks** are deployed only from a workstation: `make deploy-github-stack-dev` and
