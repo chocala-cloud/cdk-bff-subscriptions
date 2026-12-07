@@ -28,7 +28,7 @@ def test_reset_empties_every_table(dynamodb: DynamoDbLocal) -> None:
 
     dynamodb.reset()
 
-    assert [dynamodb.table(name).scan()["Items"] for name in ("sessions", "identities", "modulith_identities")] == [[], [], []]
+    assert [dynamodb.table(name).scan()["Items"] for name in ("sessions", "identities")] == [[], []]
 
 
 def test_load_items_of_a_missing_file_fails_with_its_path(dynamodb: DynamoDbLocal) -> None:

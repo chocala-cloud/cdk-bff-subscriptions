@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from mypy_boto3_dynamodb import DynamoDBServiceResource
     from mypy_boto3_dynamodb.service_resource import Table
 
-TableName = Literal["sessions", "identities", "modulith_identities"]
+TableName = Literal["sessions", "identities"]
 
 DYNAMODB_LOCAL_IMAGE = "amazon/dynamodb-local:3.3.2"
 WIREMOCK_IMAGE = "wiremock/wiremock:3.13.1"
@@ -33,15 +33,8 @@ _DYNAMODB_LOCAL_PORT = 8000
 _WIREMOCK_PORT = 8080
 _WIREMOCK_HTTPS_PORT = 8443
 _MOTO_SERVER_PORT = 5000
-_TABLE_NAMES: tuple[TableName, ...] = ("sessions", "identities", "modulith_identities")
+_TABLE_NAMES: tuple[TableName, ...] = ("sessions", "identities")
 _DATA_STACK_TABLES: dict[TableName, str] = {"sessions": "SessionsTable", "identities": "IdentitiesTable"}
-# cdk-modulith-core's identities table, the source of scripts/migrate_identities.py: this repo cannot synthesise it
-_MODULITH_IDENTITIES_TABLE: dict[str, Any] = {
-    "TableName": "modulith_identities",
-    "KeySchema": [{"AttributeName": "providerSubject", "KeyType": "HASH"}],
-    "AttributeDefinitions": [{"AttributeName": "providerSubject", "AttributeType": "S"}],
-    "BillingMode": "PAY_PER_REQUEST",
-}
 
 
 class DynamoDbLocal:
@@ -66,7 +59,6 @@ class DynamoDbLocal:
         template = Template.from_stack(_build_data_stack())
         for name, construct_id in _DATA_STACK_TABLES.items():
             client.create_table(**_to_create_table_arguments(template, construct_id, name))
-        client.create_table(**_MODULITH_IDENTITIES_TABLE)
 
     def stop(self) -> None:
         self._container.stop()

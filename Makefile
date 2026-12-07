@@ -3,7 +3,7 @@ DEV_PROFILE := avila-labs-dev
 PROD_PROFILE := avila-labs-prod
 COV_COLLECT := --cov --cov-report= --cov-fail-under=0
 
-.PHONY: install format check-format typecheck lint-arch conventions test test-unit test-int test-func test-pkg test-infra coverage mutation package synth check diff-dev deploy-dev diff-prod deploy-prod deploy-github-stack-dev deploy-github-stack-prod migrate-identities-dev migrate-identities-prod
+.PHONY: install format check-format typecheck lint-arch conventions test test-unit test-int test-func test-pkg test-infra coverage mutation package synth check diff-dev deploy-dev diff-prod deploy-prod deploy-github-stack-dev deploy-github-stack-prod
 
 install:
 	uv sync --all-groups && uv run pre-commit install
@@ -61,10 +61,3 @@ deploy-github-stack-dev: package
 
 deploy-github-stack-prod: package
 	$(CDK) deploy 'GithubAccessBffSubscriptions-production' --profile $(PROD_PROFILE)
-
-# A dry run unless APPLY=1: copies the identities of cdk-modulith-core into the identities table
-migrate-identities-dev:
-	uv run python -m scripts.migrate_identities --env development --profile $(DEV_PROFILE) $(if $(APPLY),--apply)
-
-migrate-identities-prod:
-	uv run python -m scripts.migrate_identities --env production --profile $(PROD_PROFILE) $(if $(APPLY),--apply)

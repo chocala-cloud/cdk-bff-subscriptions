@@ -39,7 +39,7 @@ def _let_two_hours_pass(sessions_table: Table) -> None:
 
 
 def _store_the_person_id(identities_table: Table) -> None:
-    # What scripts/migrate_identities.py does for an identity created before the person id
+    # The person id the identity was stored without
     identities_table.update_item(
         Key={"providerSubject": "cognito#eu-west-1_test#sub-ana"},
         UpdateExpression="SET personId = :person_id",

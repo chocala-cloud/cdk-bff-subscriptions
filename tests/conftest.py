@@ -85,11 +85,6 @@ def identities_table(dynamodb: DynamoDbLocal) -> Table:
     return dynamodb.table("identities")
 
 
-@pytest.fixture
-def modulith_identities_table(dynamodb: DynamoDbLocal) -> Table:
-    return dynamodb.table("modulith_identities")
-
-
 def _get_dynamodb_items(node: pytest.Item) -> list[tuple[TableName, str]]:
     items: list[tuple[TableName, str]] = []
     for marker in node.iter_markers("dynamodb_items"):
