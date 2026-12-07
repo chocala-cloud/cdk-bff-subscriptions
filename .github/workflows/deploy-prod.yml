@@ -41,8 +41,9 @@ jobs:
     name: CDK deploy (prod)
     # The tests start containers: the job that holds the deploy role starts none
     needs: test
-    # The prod deploy role trusts only refs/tags/v* pushed or dispatched by the owner
+    # The environment waits for the owner's approval; the prod deploy role trusts only runs the owner started
     if: startsWith(github.ref, 'refs/tags/v')
+    environment: production
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     permissions:

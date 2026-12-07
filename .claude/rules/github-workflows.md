@@ -8,9 +8,11 @@ paths:
 - AWS only through the roles of `GithubAccessBffSubscriptions-<env-slug>`, assumed with
   `aws-actions/configure-aws-credentials` and the role ARN written literally. Never access keys or
   secrets.
-- Never put `environment:` on a job: GitHub replaces `ref:…` with `environment:…` in the OIDC subject
-  and no role trusts it. The gates are the roles' trust policies: dev deploys from `main`, prod from a
-  `v*.*.*` tag pushed by the owner, pull requests only read templates.
+- Only the production deploy job declares an environment, `environment: production`: it waits for the
+  owner's approval and accepts only `v*.*.*` tags. GitHub then puts `environment:production` in the OIDC
+  subject instead of `ref:…`, and no role trusts any other environment, so no other job declares one. The
+  gates: dev deploys from `main`, prod from a `v*.*.*` tag pushed by the owner and approved in
+  `production`, pull requests only read templates.
 - Least privilege: at most `contents: read` at workflow level; `id-token: write` only on the job that
   assumes a role.
 - Every `uses:` pinned to a full commit SHA with the version as a comment

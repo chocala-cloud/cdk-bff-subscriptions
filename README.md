@@ -98,21 +98,23 @@ Commands verified on 2026-12-06.
 
 GitHub Actions deploys the `BffSubscriptions*` stacks:
 
-| When                               | Workflow                                         | What it does                                                 |
-| ---------------------------------- | ------------------------------------------------ | ------------------------------------------------------------ |
-| A pull request                     | [CI](.github/workflows/ci.yml)                   | The checks, every test layer and the packaged artifact       |
-| A pull request                     | [CDK diff](.github/workflows/cdk-diff.yml)       | The development and production diffs, in the job summary     |
-| A merge to `main`                  | [Deploy DEV](.github/workflows/deploy-dev.yml)   | Tests, then deploys `BffSubscriptions*-development`          |
-| A `v*.*.*` tag pushed by the owner | [Deploy PROD](.github/workflows/deploy-prod.yml) | Tests, the diff, then deploys `BffSubscriptions*-production` |
+| When                               | Workflow                                         | What it does                                                                       |
+| ---------------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| A pull request                     | [CI](.github/workflows/ci.yml)                   | The checks, every test layer and the packaged artifact                             |
+| A pull request                     | [CDK diff](.github/workflows/cdk-diff.yml)       | The development and production diffs, in the job summary                           |
+| A merge to `main`                  | [Deploy DEV](.github/workflows/deploy-dev.yml)   | Tests, then deploys `BffSubscriptions*-development`                                |
+| A `v*.*.*` tag pushed by the owner | [Deploy PROD](.github/workflows/deploy-prod.yml) | Tests, the owner's approval, the diff, then deploys `BffSubscriptions*-production` |
 
-|        | Development                                                         | Production                         |
-| ------ | ------------------------------------------------------------------- | ---------------------------------- |
-| Local  | anyone with the development SSO profile                             | the owner only                     |
-| GitHub | every push to `main`, or _Run workflow_ on _Deploy DEV_ from `main` | a `vX.Y.Z` tag pushed by the owner |
+|        | Development                                                         | Production                                                   |
+| ------ | ------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Local  | anyone with the development SSO profile                             | the owner only                                               |
+| GitHub | every push to `main`, or _Run workflow_ on _Deploy DEV_ from `main` | a `vX.Y.Z` tag pushed by the owner, approved in `production` |
 
 - **Credentials.** The workflows assume the roles in `GithubAccessBffSubscriptions-<env-slug>` through
-  GitHub OIDC; no AWS key is stored anywhere. People use the AWS SSO profiles `avila-labs-dev` and
-  `avila-labs-prod` with `make diff-dev`, `make deploy-dev` and their production twins.
+  GitHub OIDC; no AWS key is stored anywhere. The production deploy waits for the owner's approval in the
+  GitHub environment `production`, and its role trusts only runs the owner started. People use the AWS
+  SSO profiles `avila-labs-dev` and `avila-labs-prod` with `make diff-dev`, `make deploy-dev` and their
+  production twins.
 - **Destructive changes** (a replacement or a deletion) fail in CI on purpose
   (`--require-approval destructive`) and are deployed from a workstation.
 - **The access stacks** are deployed only from a workstation: `make deploy-github-stack-dev` and

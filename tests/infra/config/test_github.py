@@ -1,4 +1,5 @@
 import dataclasses
+import re
 
 import pytest
 
@@ -27,6 +28,33 @@ def test_github_accepts_branch_and_tag_refs(deploy_ref: str) -> None:
 def test_github_rejects_a_ref_that_is_not_a_branch_or_tag(deploy_ref: str) -> None:
     with pytest.raises(ValueError, match=rf"^deploy_ref '{deploy_ref}' must start with refs/heads/ or refs/tags/$"):
         create_github(deploy_ref=deploy_ref)
+
+
+def test_github_environment_is_optional() -> None:
+    assert create_github().deploy_environment is None
+
+
+def test_github_keeps_an_environment_with_or_without_a_ref() -> None:
+    with_ref = create_github(deploy_environment="production")
+    without_ref = create_github(deploy_ref=None, deploy_environment="production")
+
+    assert (with_ref.deploy_ref, with_ref.deploy_environment) == ("refs/heads/main", "production")
+    assert (without_ref.deploy_ref, without_ref.deploy_environment) == (None, "production")
+
+
+def test_github_rejects_neither_a_ref_nor_an_environment() -> None:
+    with pytest.raises(ValueError, match=r"^a deploy role needs deploy_ref, deploy_environment or both$"):
+        create_github(deploy_ref=None)
+
+
+@pytest.mark.parametrize(
+    "deploy_environment",
+    ["Production", "prod*", "", "pre production"],
+    ids=["uppercase", "wildcard", "empty", "space"],
+)
+def test_github_rejects_an_environment_that_is_not_a_plain_name(deploy_environment: str) -> None:
+    with pytest.raises(ValueError, match=rf"^deploy_environment '{re.escape(deploy_environment)}' must be lowercase letters, digits and hyphens$"):
+        create_github(deploy_environment=deploy_environment)
 
 
 def test_github_actor_id_is_optional() -> None:
